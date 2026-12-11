@@ -1,0 +1,52 @@
+Riverside College — Department of Biology
+BIO 210: Microbiology for Health Sciences
+Spring 2027 · 4 credit hours · Hybrid
+
+Instructor: Dr. Jordan Ellis
+Email: j.ellis@riverside.example.edu
+Office Hours: Tuesdays 2:00–4:00 PM, Science Hall 214
+
+Course Description
+An introduction to microorganisms and their role in health and disease. Lecture and laboratory sections run together each week.
+
+Course Objectives
+1. Describe the structure of bacterial and viral cells.
+2. Apply aseptic technique in the laboratory.
+3. Explain how the immune system responds to infection.
+
+Required Textbook
+Microbiology: A Systems Approach by Marjorie Cowan, ISBN 978-1-260-25836-3
+
+Recommended Texts
+Lab Atlas of Microbiology by Ann Smith
+
+Grading
+Exams 40%
+Lab reports 25%
+Quizzes (lowest dropped) 15%
+Discussions 20%
+
+Grading Scale
+A 93-100
+A- 90
+B+ 87
+B 83
+B- 80
+C 70
+D 60
+F 0
+
+Attendance Policy
+Attendance at all laboratory sessions is required. More than two missed labs lowers your final grade by one letter.
+
+Late Work
+Late assignments lose 10% per day and are not accepted after three days.
+
+Course Schedule
+Week 1 (Jan 11 – Jan 17): Introduction to microbiology
+Week 2 (Jan 18 – Jan 24): Bacterial cell structure — Discussion 1 due Jan 21
+Week 3 (Jan 25 – Jan 31): Microbial growth
+Quiz 1 due January 29, 2027 at 11:59 PM
+Lab report 1: aseptic technique due 2/5
+Midterm exam: March 4, 2027
+Final exam — May 6, 2027 at 9:00 AM

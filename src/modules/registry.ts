@@ -1,0 +1,212 @@
+import {
+  BookOpen,
+  CalendarDays,
+  CalendarRange,
+  ClipboardCheck,
+  GraduationCap,
+  LayoutDashboard,
+  Library,
+  ListChecks,
+  NotebookPen,
+  Settings,
+  Target,
+  Workflow,
+  type LucideIcon,
+} from 'lucide-react';
+import type { EntityTable } from '../db/schema';
+
+/**
+ * The app's modules, in a fixed order. Navigation never reorders or hides
+ * items based on mode, so the layout stays predictable.
+ */
+export interface ModuleDef {
+  id: string;
+  path: string;
+  label: string;
+  icon: LucideIcon;
+  /** One calm sentence about what the space is for. */
+  purpose: string;
+  /** The single main thing you will do here once the module is built. */
+  primaryAction: string;
+  plannedFeatures: string[];
+  /** Tables this module reads/writes — shows live connected-record counts. */
+  tables: EntityTable[];
+  /** Records shown as a short read-only preview. */
+  preview?: { table: EntityTable; label: string };
+  phase: number;
+}
+
+export const MODULES: ModuleDef[] = [
+  {
+    id: 'dashboard',
+    path: '/',
+    label: 'Academic Dashboard',
+    icon: LayoutDashboard,
+    purpose: 'Your home base: today, your next step, and what is coming up soon.',
+    primaryAction: 'See your next step',
+    plannedFeatures: ['Next-step card', 'Upcoming deadlines (limited to a few)', 'Weekly progress', 'Academic reset mode'],
+    tables: ['assignments', 'exams', 'studySessions'],
+    phase: 1,
+  },
+  {
+    id: 'calendar',
+    path: '/calendar',
+    label: 'Academic Calendar',
+    icon: CalendarDays,
+    purpose: 'One calendar for classes, deadlines, exams, work, drill, clinicals, study and rest.',
+    primaryAction: 'Add an event',
+    plannedFeatures: [
+      'Month, week and agenda views',
+      'Colour by course or commitment type',
+      'Academic calendar import (.ics)',
+      'Calendar export (.ics) to Google, Apple or Outlook',
+      'Conflict flags that never move your commitments for you',
+    ],
+    tables: ['calendarEvents', 'classSchedules', 'personalSchedules', 'scheduleExceptions'],
+    preview: { table: 'calendarEvents', label: 'Events' },
+    phase: 2,
+  },
+  {
+    id: 'courses',
+    path: '/courses',
+    label: 'Course Manager',
+    icon: BookOpen,
+    purpose: 'Every course across your schools and terms, with units, instructors, grading and history.',
+    primaryAction: 'Set up a course',
+    plannedFeatures: [
+      'Courses grouped by school and term',
+      'In-person, online, asynchronous, clinical and competency-based formats',
+      'Instructor contacts and office hours',
+      'Syllabus attachment',
+      'Archive past courses without losing history',
+    ],
+    tables: ['courses', 'instructors', 'classSchedules', 'gradingCategories'],
+    preview: { table: 'courses', label: 'Courses' },
+    phase: 3,
+  },
+  {
+    id: 'assignments',
+    path: '/assignments',
+    label: 'Assignment Tracker',
+    icon: ListChecks,
+    purpose: 'Deadlines sorted for you, with big assignments broken into small steps.',
+    primaryAction: 'Add an assignment',
+    plannedFeatures: [
+      'Automatic sorting by due date',
+      'Step-by-step breakdowns with progress',
+      'Show only this week, to keep the list short',
+      'CSV and Excel import',
+      'Search, filter and sort',
+    ],
+    tables: ['assignments', 'assignmentSubtasks', 'reminders'],
+    preview: { table: 'assignments', label: 'Assignments' },
+    phase: 2,
+  },
+  {
+    id: 'schedule',
+    path: '/schedule',
+    label: 'Weekly Schedule',
+    icon: CalendarRange,
+    purpose: 'Your repeating week: classes, shifts, drill, clinicals, exercise and rest.',
+    primaryAction: 'Add a commitment',
+    plannedFeatures: [
+      'Recurring patterns (weekly, every other week, monthly)',
+      'Temporary changes for one day without editing the pattern',
+      'Conflict detection — reported, never auto-changed',
+      'Protected rest and recovery time',
+    ],
+    tables: ['personalSchedules', 'classSchedules', 'scheduleExceptions'],
+    preview: { table: 'personalSchedules', label: 'Commitments' },
+    phase: 2,
+  },
+  {
+    id: 'grades',
+    path: '/grades',
+    label: 'Grade Tracker',
+    icon: GraduationCap,
+    purpose: 'Current standing in each course, using each syllabus’s own weighting.',
+    primaryAction: 'Record a grade',
+    plannedFeatures: ['Weighted and points-based courses', 'Pass/fail and competency outcomes', '“What-if” planning grades', 'GPA by term and program'],
+    tables: ['grades', 'gradingCategories'],
+    preview: { table: 'grades', label: 'Grades' },
+    phase: 3,
+  },
+  {
+    id: 'study',
+    path: '/study',
+    label: 'Study Center',
+    icon: NotebookPen,
+    purpose: 'Plan study blocks and work through them one at a time.',
+    primaryAction: 'Start a study session',
+    plannedFeatures: ['Focus timer with gentle breaks', 'Study blocks placed around your schedule', 'Session log', 'Body-doubling and review methods'],
+    tables: ['studySessions'],
+    preview: { table: 'studySessions', label: 'Study sessions' },
+    phase: 3,
+  },
+  {
+    id: 'exams',
+    path: '/exams',
+    label: 'Exam Planner',
+    icon: ClipboardCheck,
+    purpose: 'Each exam with what it covers, logistics, and a study plan counting down to it.',
+    primaryAction: 'Add an exam',
+    plannedFeatures: ['Coverage and allowed materials', 'Proctoring and location details', 'Countdown study plan', 'Linked study sessions'],
+    tables: ['exams', 'studySessions'],
+    preview: { table: 'exams', label: 'Exams' },
+    phase: 3,
+  },
+  {
+    id: 'resources',
+    path: '/resources',
+    label: 'Academic Resources',
+    icon: Library,
+    purpose: 'Syllabi, rubrics, notes and links, filed by course.',
+    primaryAction: 'Add a document',
+    plannedFeatures: ['File uploads stored on this device', 'Links to portals and LMS pages', 'Tags, search and filters', 'Syllabus date extraction (you review before saving)'],
+    tables: ['documents'],
+    preview: { table: 'documents', label: 'Documents' },
+    phase: 3,
+  },
+  {
+    id: 'goals',
+    path: '/goals',
+    label: 'Academic Goals',
+    icon: Target,
+    purpose: 'Term, course, program and habit goals with visible progress.',
+    primaryAction: 'Set a goal',
+    plannedFeatures: ['Goals linked to courses, terms or programs', 'Progress you can see', 'Gentle check-ins', 'Release a goal without penalty'],
+    tables: ['academicGoals'],
+    preview: { table: 'academicGoals', label: 'Goals' },
+    phase: 4,
+  },
+  {
+    id: 'automation',
+    path: '/automation',
+    label: 'Automation Center',
+    icon: Workflow,
+    purpose: 'Routines and reminders that run quietly so you do not have to remember.',
+    primaryAction: 'Create a routine',
+    plannedFeatures: [
+      'Routine templates (start of day, weekly review, term setup)',
+      'Reminders capped per day, with quiet hours',
+      'Academic reset routine for restarting after falling behind',
+      'Learning management system connections (Brightspace, Canvas, Blackboard) — not connected yet',
+    ],
+    tables: ['routineTemplates', 'reminders', 'integrationConnections'],
+    preview: { table: 'routineTemplates', label: 'Routines' },
+    phase: 4,
+  },
+  {
+    id: 'settings',
+    path: '/settings',
+    label: 'Settings',
+    icon: Settings,
+    purpose: 'Display, accessibility, reminders, schools and terms, and your data.',
+    primaryAction: 'Adjust settings',
+    plannedFeatures: [],
+    tables: ['schools', 'programs', 'terms'],
+    phase: 1,
+  },
+];
+
+export const moduleById = (id: string) => MODULES.find((m) => m.id === id)!;

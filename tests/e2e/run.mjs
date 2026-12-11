@@ -1,0 +1,959 @@
+/**
+ * End-to-end checks for Phases 1–3: navigation, responsiveness, accessibility
+ * (axe-core, WCAG 2.1 AA), keyboard use and data persistence.
+ *
+ * Usage: npm run build && npm run preview (in another terminal) && npm run test:e2e
+ * BASE_URL defaults to http://localhost:4173.
+ */
+import { createRequire } from 'node:module';
+import { mkdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const here = path.dirname(fileURLToPath(import.meta.url));
+const axeSource = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
+const BASE = process.env.BASE_URL ?? 'http://localhost:4173';
+const SHOTS = path.join(here, 'screenshots');
+mkdirSync(SHOTS, { recursive: true });
+
+const MODULES = [
+  ['/', 'Academic Dashboard'],
+  ['/calendar', 'Academic Calendar'],
+  ['/courses', 'Course Manager'],
+  ['/assignments', 'Assignment Tracker'],
+  ['/schedule', 'Weekly Schedule'],
+  ['/grades', 'Grade Tracker'],
+  ['/study', 'Study Center'],
+  ['/exams', 'Exam Planner'],
+  ['/resources', 'Academic Resources'],
+  ['/goals', 'Academic Goals'],
+  ['/automation', 'Automation Center'],
+  ['/settings', 'Settings'],
+];
+
+let passed = 0;
+const failures = [];
+async function test(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log(`  ✓ ${name}`);
+  } catch (e) {
+    failures.push(name);
+    console.log(`  ✗ ${name}\n    ${String(e?.message ?? e).split('\n').join('\n    ')}`);
+  }
+}
+function assert(cond, msg) {
+  if (!cond) throw new Error(msg);
+}
+
+async function axe(page, label) {
+  await page.addScriptTag({ content: axeSource });
+  const res = await page.evaluate(async () =>
+    // eslint-disable-next-line no-undef
+    axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'best-practice'] } }),
+  );
+  const bad = res.violations;
+  assert(
+    bad.length === 0,
+    `${label}: ${bad.map((v) => `${v.id} [${v.impact}] ×${v.nodes.length}: ${v.nodes[0].target.join(' ')} — ${v.nodes[0].failureSummary}`).join('\n')}`,
+  );
+}
+
+async function noHorizontalScroll(page, label) {
+  const { sw, iw } = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
+  assert(sw <= iw, `${label}: page is ${sw}px wide in a ${iw}px viewport`);
+}
+
+const browser = await chromium.launch();
+
+async function freshContext(viewport = { width: 1280, height: 860 }) {
+  // bypassCSP only so the test can inject axe-core; the app itself runs under its strict CSP.
+  const ctx = await browser.newContext({ viewport, acceptDownloads: true, bypassCSP: true });
+  ctx.setDefaultTimeout(8000);
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  await page.goto(BASE);
+  await page.waitForSelector('h1');
+  return { ctx, page, errors };
+}
+
+console.log('Navigation');
+{
+  const { ctx, page, errors } = await freshContext();
+  await test('dashboard loads with a single next step', async () => {
+    assert((await page.locator('h1').count()) === 1, 'expected exactly one h1');
+    assert(await page.getByRole('link', { name: 'Set up my school' }).isVisible(), 'next-step action missing');
+  });
+  await test('sidebar shows all 12 modules in the fixed order', async () => {
+    const labels = await page.locator('aside nav .nav-link').allInnerTexts();
+    assert(JSON.stringify(labels.map((s) => s.trim())) === JSON.stringify(MODULES.map((m) => m[1])), `got ${labels.join(', ')}`);
+  });
+  for (const [route, label] of MODULES) {
+    await test(`navigates to ${label}, marks it current and focuses its heading`, async () => {
+      await page.locator('aside nav').getByRole('link', { name: label, exact: true }).click();
+      await page.waitForFunction((r) => location.hash === `#${r}`, route);
+      await page
+        .waitForFunction((l) => document.querySelector('aside nav [aria-current="page"]')?.textContent?.trim() === l, label, { timeout: 3000 })
+        .catch(async () => assert(false, `aria-current on "${await page.locator('aside nav [aria-current="page"]').innerText()}"`));
+      await page.waitForFunction((l) => document.title.startsWith(l), label, { timeout: 3000 }).catch(() => {});
+      if (route !== '/' && route !== '/settings') assert((await page.locator('h1').innerText()) === label, 'wrong heading');
+      if (route !== '/') {
+        const focused = await page.evaluate(() => document.activeElement?.hasAttribute('data-page-heading'));
+        assert(focused, 'focus did not move to the page heading');
+      }
+      assert((await page.title()).startsWith(label), `document title is "${await page.title()}"`);
+    });
+  }
+  await test('unknown routes show a calm not-found page', async () => {
+    await page.goto(`${BASE}/#/nope`);
+    assert((await page.locator('h1').innerText()).includes('isn’t here'), 'no not-found heading');
+  });
+  await test('first Tab reaches the skip link', async () => {
+    await page.goto(BASE);
+    await page.waitForSelector('h1');
+    await page.keyboard.press('Tab');
+    assert((await page.evaluate(() => document.activeElement?.textContent)) === 'Skip to main content', 'skip link not first');
+    await page.keyboard.press('Enter');
+    assert((await page.evaluate(() => document.activeElement?.id)) === 'main', 'skip link did not move focus');
+  });
+  await test('no console errors while navigating', async () => assert(errors.length === 0, errors.join('\n')));
+  await ctx.close();
+}
+
+console.log('Accessibility (axe-core, WCAG 2.1 AA + best practices)');
+{
+  const { ctx, page } = await freshContext();
+  // Sample data so lists, badges and progress bars are on screen while checking.
+  await page.getByRole('button', { name: 'Explore with sample data' }).click();
+  await page.getByText('Suggested main focus').waitFor();
+  for (const mode of ['standard', 'detailed']) {
+    if (mode === 'detailed') {
+      await page.goto(`${BASE}/#/settings`);
+      await page.getByRole('radio', { name: 'Detailed' }).check({ force: true });
+    }
+    for (const [route, label] of MODULES) {
+      await test(`${label} (${mode} view) has no violations`, async () => {
+        await page.goto(`${BASE}/#${route}`);
+        await page.waitForSelector('h1');
+        await page.waitForTimeout(150);
+        await axe(page, label);
+      });
+    }
+  }
+  await test('high contrast + large text + Atkinson font has no violations', async () => {
+    await page.goto(`${BASE}/#/settings`);
+    await page.getByRole('switch', { name: 'Higher contrast' }).click();
+    await page.getByRole('radio', { name: 'Larger' }).check({ force: true });
+    await page.getByRole('radio', { name: 'Atkinson Hyperlegible' }).check({ force: true });
+    await page.waitForTimeout(150);
+    await axe(page, 'Settings (high contrast)');
+    const attrs = await page.evaluate(() => ({ ...document.documentElement.dataset }));
+    assert(attrs.contrast === 'high' && attrs.textSize === 'larger' && attrs.font === 'atkinson', JSON.stringify(attrs));
+  });
+  await test('confirmation dialog has no violations and traps Escape', async () => {
+    await page.goto(`${BASE}/#/settings`);
+    await page.getByRole('button', { name: 'Erase all data…' }).click();
+    await page.getByRole('dialog').waitFor();
+    await axe(page, 'Erase dialog');
+    await page.keyboard.press('Escape');
+    assert(!(await page.getByRole('dialog').isVisible()), 'dialog did not close on Escape');
+  });
+  await ctx.close();
+}
+
+console.log('Responsiveness');
+const VIEWPORTS = [
+  ['phone', { width: 375, height: 812 }],
+  ['tablet', { width: 768, height: 1024 }],
+  ['laptop', { width: 1280, height: 860 }],
+  ['wide', { width: 1680, height: 1000 }],
+];
+for (const [name, viewport] of VIEWPORTS) {
+  const { ctx, page } = await freshContext(viewport);
+  await page.getByRole('button', { name: 'Explore with sample data' }).click();
+  await page.getByText('Suggested main focus').waitFor();
+  await test(`${name} ${viewport.width}px: no sideways scrolling on any page`, async () => {
+    for (const [route, label] of MODULES) {
+      await page.goto(`${BASE}/#${route}`);
+      await page.waitForSelector('h1');
+      await noHorizontalScroll(page, label);
+    }
+  });
+  if (viewport.width < 1024) {
+    await test(`${name}: menu button opens the drawer, navigates, and Escape returns focus`, async () => {
+      await page.goto(BASE);
+      assert(!(await page.locator('aside.sidebar').isVisible()), 'sidebar should be hidden');
+      const btn = page.getByRole('button', { name: 'Open menu' });
+      await btn.click();
+      const drawer = page.getByRole('dialog', { name: 'Main menu' });
+      await drawer.waitFor();
+      await drawer.getByRole('link', { name: 'Grade Tracker' }).click();
+      await page.waitForFunction(() => location.hash === '#/grades');
+      assert(!(await drawer.isVisible()), 'drawer stayed open after navigating');
+      await btn.click();
+      await drawer.waitFor();
+      await page.keyboard.press('Escape');
+      assert(!(await drawer.isVisible()), 'Escape did not close drawer');
+      assert(await btn.evaluate((b) => b === document.activeElement), 'focus did not return to menu button');
+    });
+    await test(`${name}: tap targets are at least 44px tall`, async () => {
+      await page.goto(`${BASE}/#/settings`);
+      const small = await page.evaluate(() =>
+        [...document.querySelectorAll('.btn:not(.btn-sm), .nav-link, .input, .select')]
+          .filter((el) => el.offsetParent !== null)
+          .filter((el) => el.getBoundingClientRect().height < 43.5)
+          .map((el) => el.textContent?.trim() || el.id),
+      );
+      assert(small.length === 0, `too small: ${small.join(', ')}`);
+    });
+  }
+  for (const [route, file] of [['/', 'dashboard'], ['/settings', 'settings'], ['/courses', 'courses']]) {
+    await page.goto(`${BASE}/#${route}`);
+    await page.waitForSelector('h1');
+    await page.waitForTimeout(100);
+    await page.screenshot({ path: path.join(SHOTS, `${file}-${name}.png`), fullPage: route !== '/settings' });
+  }
+  await ctx.close();
+}
+
+console.log('Data persistence and records');
+{
+  const { ctx, page, errors } = await freshContext();
+  await test('adding a school persists across a reload and updates the dashboard', async () => {
+    await page.goto(`${BASE}/#/settings#academic-structure`);
+    await page.getByRole('button', { name: 'Add a school' }).click();
+    await page.getByLabel('School name (required)').fill('Riverside College');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('list', { name: 'schools' }).getByText('Riverside College').waitFor();
+    await page.reload();
+    await page.getByRole('list', { name: 'schools' }).getByText('Riverside College').waitFor();
+    await page.goto(BASE);
+    await page.getByRole('heading', { name: 'Add your current term' }).waitFor();
+  });
+  await test('validation explains what is needed without losing input', async () => {
+    await page.goto(`${BASE}/#/settings#academic-structure`);
+    await page.getByRole('button', { name: 'Add a term' }).click();
+    await page.getByLabel('Term name (required)').fill('Spring');
+    await page.getByLabel('Starts (required)').fill('2027-05-01');
+    await page.getByLabel('Ends (required)').fill('2027-01-10');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByText('The end date needs to be after the start date.').waitFor();
+    assert((await page.getByLabel('Term name (required)').inputValue()) === 'Spring', 'input lost');
+    assert(await page.getByLabel('Ends (required)').evaluate((e) => e === document.activeElement), 'focus not moved to the field');
+  });
+  await test('unfinished form work is saved as a draft and restored later', async () => {
+    await page.waitForTimeout(500); // let the draft save
+    await page.goto(`${BASE}/#/grades`);
+    await page.reload();
+    await page.goto(`${BASE}/#/settings#academic-structure`);
+    await page.getByRole('button', { name: 'Add a term' }).click();
+    await page.getByText('We kept what you had typed last time').waitFor();
+    assert((await page.getByLabel('Term name (required)').inputValue()) === 'Spring', 'draft not restored');
+    await page.getByLabel('Ends (required)').fill('2027-08-10');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('list', { name: 'academic terms' }).getByText('Spring').waitFor();
+  });
+  await test('preferences persist across reloads', async () => {
+    await page.getByRole('radio', { name: 'Simple' }).check({ force: true });
+    await page.getByRole('radio', { name: /24-hour/ }).check({ force: true }).catch(async () => {
+      await page.getByRole('button', { name: 'Time & calendar' }).click();
+      await page.getByRole('radio', { name: /24-hour/ }).check({ force: true });
+    });
+    await page.waitForTimeout(300); // let the background save finish, as a person would
+    await page.reload();
+    await page.waitForSelector('h1');
+    const mode = await page.evaluate(() => document.documentElement.dataset.mode);
+    assert(mode === 'simple', `mode is ${mode}`);
+    assert(await page.getByRole('radio', { name: /24-hour/ }).isChecked(), '24h not kept');
+    await page.getByRole('radio', { name: 'Standard' }).check({ force: true });
+  });
+  await test('collapsed sections stay collapsed after reload', async () => {
+    const toggle = page.getByRole('button', { name: 'Display & accessibility' });
+    await toggle.click();
+    assert((await toggle.getAttribute('aria-expanded')) === 'false', 'did not collapse');
+    await page.waitForTimeout(300); // let the background save finish, as a person would
+    await page.reload();
+    await page.waitForSelector('h1');
+    assert((await page.getByRole('button', { name: 'Display & accessibility' }).getAttribute('aria-expanded')) === 'false', 'did not persist');
+    await page.getByRole('button', { name: 'Display & accessibility' }).click();
+  });
+  await test('archiving hides a record, keeps it, and Undo restores it', async () => {
+    await page.getByRole('button', { name: 'Archive Spring' }).click();
+    await page.getByRole('button', { name: 'Show archived (1)' }).waitFor();
+    await page.getByRole('status').getByRole('button', { name: 'Undo' }).click();
+    await page.getByRole('list', { name: 'academic terms' }).getByText('Spring').waitFor();
+  });
+  await test('deleting a school with linked records needs a typed confirmation and lists the impact', async () => {
+    await page.getByRole('button', { name: 'Delete Riverside College' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText('1 academic term will also be removed').waitFor();
+    const confirm = dialog.getByRole('button', { name: 'Delete permanently' });
+    assert(await confirm.isDisabled(), 'confirm should be disabled before typing');
+    await dialog.getByRole('button', { name: 'Keep it' }).click();
+    assert((await page.getByRole('list', { name: 'schools' }).getByText('Riverside College').count()) === 1, 'school vanished after cancel');
+  });
+  await test('sample data connects across modules and removes cleanly', async () => {
+    await page.getByRole('button', { name: 'Add sample data' }).click();
+    await page.goto(`${BASE}/#/courses`);
+    await page.getByText('HSC 201 · Anatomy & Physiology I (sample)').waitFor();
+    await page.goto(BASE);
+    await page.getByText('Suggested main focus').waitFor();
+    await page.goto(`${BASE}/#/settings#data`);
+    await page.getByRole('button', { name: 'Remove sample data' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Remove sample data' }).click();
+    await page.getByRole('button', { name: 'Add sample data' }).waitFor();
+    await page.goto(`${BASE}/#/courses`);
+    await page.getByText('No courses yet').waitFor();
+    await page.goto(`${BASE}/#/settings#academic-structure`);
+    await page.getByRole('list', { name: 'schools' }).getByText('Riverside College').waitFor();
+  });
+  await test('backup → erase everything → restore brings data back', async () => {
+    await page.goto(`${BASE}/#/settings#data`);
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download backup' }).click()]);
+    const file = path.join(SHOTS, 'backup.json');
+    await download.saveAs(file);
+    const json = JSON.parse(readFileSync(file, 'utf8'));
+    assert(json.app === 'academic-command-center' && json.tables.schools.length === 1, 'backup content wrong');
+
+    await page.getByRole('button', { name: 'Erase all data…' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Type “erase” to confirm').fill('erase');
+    await dialog.getByRole('button', { name: 'Erase all data' }).click();
+    await page.goto(`${BASE}/#/settings#academic-structure`);
+    await page.getByText('No schools yet').waitFor();
+
+    await page.goto(`${BASE}/#/settings#data`);
+    await page.locator('input[type=file]').setInputFiles(file);
+    await page.getByRole('dialog').getByRole('button', { name: 'Replace and restore' }).click();
+    await page.goto(`${BASE}/#/settings#academic-structure`);
+    await page.getByRole('list', { name: 'schools' }).getByText('Riverside College').waitFor();
+  });
+  await test('focus mode hides navigation and Escape exits', async () => {
+    await page.goto(BASE);
+    await page.getByRole('button', { name: 'Focus mode' }).click();
+    await page.locator('aside.sidebar').waitFor({ state: 'hidden' });
+    await page.screenshot({ path: path.join(SHOTS, 'focus-mode-laptop.png') });
+    await page.reload();
+    await page.waitForSelector('h1');
+    assert(!(await page.locator('aside.sidebar').isVisible()), 'focus mode not persisted');
+    await page.keyboard.press('Escape');
+    await page.locator('aside.sidebar').waitFor();
+  });
+  await test('no console errors during data work', async () => assert(errors.length === 0, errors.join('\n')));
+  await ctx.close();
+}
+
+
+console.log('Phase 2 · Academic Dashboard');
+const pad = (n) => String(n).padStart(2, '0');
+const dayKey = (offset) => {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+const region = (page, name) => page.getByRole('region', { name, exact: true });
+const widgetTitles = (page) => page.locator('.widget > .collapsible-head .h').allInnerTexts();
+{
+  const { ctx, page, errors } = await freshContext();
+  await test('empty dashboard explains each section and has no accessibility issues', async () => {
+    await region(page, 'Today’s priorities').getByText('Nothing open right now').waitFor();
+    await region(page, 'Upcoming assignments').getByText('Nothing due in the next 7 days').waitFor();
+    await region(page, 'Your courses').getByText('No active courses yet').waitFor();
+    await region(page, 'Routines').getByText('Daily academic check-in').waitFor(); // starter routines
+    await axe(page, 'Empty dashboard');
+  });
+  await page.getByRole('button', { name: 'Explore with sample data' }).click();
+  await page.getByText('Suggested main focus').waitFor();
+
+  await test('all nine sections show in the default order', async () => {
+    const t = await widgetTitles(page);
+    assert(JSON.stringify(t) === JSON.stringify(['Today’s priorities', 'Today’s schedule', 'Upcoming assignments', 'Academic overview', 'Your courses', 'Quick actions', 'This week', 'Workload outlook', 'Routines']), t.join(', '));
+  });
+  await test('priorities: one main focus, at most three more, past-due work first, with reasons', async () => {
+    const r = region(page, 'Today’s priorities');
+    assert((await r.locator('.priority-title').innerText()) === 'Reading quiz: chapter 3', 'past-due quiz should lead');
+    assert((await r.locator('.secondary-list > li').count()) <= 3, 'more than three secondary items');
+    await r.getByRole('list', { name: 'Why this is suggested' }).getByText('Past due').waitFor();
+  });
+  await test('manual priority order persists for today and can be reset', async () => {
+    const r = region(page, 'Today’s priorities');
+    const second = (await r.locator('.secondary-list > li strong').first().innerText()).trim();
+    await r.getByRole('button', { name: 'Make main focus' }).first().click();
+    await page.waitForTimeout(300);
+    await page.reload();
+    await page.waitForSelector('h1');
+    assert((await r.locator('.priority-title').innerText()) === second, 'override not kept');
+    await r.getByText('Your main focus').waitFor();
+    await r.getByRole('button', { name: 'Go back to the suggested order' }).click();
+    await r.getByText('Suggested main focus').waitFor();
+    assert((await r.locator('.priority-title').innerText()) === 'Reading quiz: chapter 3', 'reset failed');
+  });
+  await test('schedule merges classes, work and study, marks fixed vs flexible, and reports the overlap', async () => {
+    const r = region(page, 'Today’s schedule');
+    await r.getByText('HSC 201 · Anatomy & Physiology I (sample)').waitFor();
+    await r.locator('.tl-title', { hasText: 'Work shift (sample)' }).waitFor();
+    assert((await r.getByText('Fixed', { exact: true }).count()) > 0 && (await r.getByText('Flexible', { exact: true }).count()) > 0, 'fixed/flexible labels missing');
+    await r.getByText(/overlap by 30 min/).waitFor();
+    await r.getByRole('radio', { name: 'Tomorrow' }).check({ force: true });
+    await r.locator('.tl-title', { hasText: 'HSC 201 · Anatomy & Physiology I (sample) (lab)' }).waitFor();
+    await r.getByRole('radio', { name: 'Today' }).check({ force: true });
+  });
+  await test('assignment filters: today, 7 days, 14 days and past due — remembered', async () => {
+    const r = region(page, 'Upcoming assignments');
+    await r.getByRole('radio', { name: 'Past due (1)' }).check({ force: true });
+    await r.getByText('Reading quiz: chapter 3').waitFor();
+    assert((await r.getByText('Discussion post: introductions').count()) === 0, 'submitted work shown as past due');
+    await r.getByRole('radio', { name: '14 days' }).check({ force: true });
+    await r.getByText('Essay draft').waitFor();
+    await page.waitForTimeout(300);
+    await page.reload();
+    await page.waitForSelector('h1');
+    assert(await r.getByRole('radio', { name: '14 days' }).isChecked(), 'filter not remembered');
+    await r.getByText('No estimate').first().waitFor().catch(() => {}); // the care plan has an estimate; nothing guessed
+    await r.getByRole('radio', { name: '7 days' }).check({ force: true });
+  });
+  await test('open an assignment from the dashboard and update its progress', async () => {
+    const r = region(page, 'Upcoming assignments');
+    await r.getByRole('button', { name: 'Open Discussion post: source evaluation' }).click();
+    const d = page.getByRole('dialog');
+    await d.getByLabel('New step').fill('Find two sources');
+    await d.getByRole('button', { name: 'Add step' }).click();
+    await d.getByRole('checkbox', { name: 'Find two sources' }).click();
+    await page.waitForFunction(() => [...document.querySelectorAll('dialog input[type=checkbox]')].some((c) => c.checked));
+    await d.getByRole('button', { name: 'Cancel' }).click();
+    const row = r.locator('.assignment-row', { hasText: 'Discussion post: source evaluation' });
+    await row.getByText('100%').waitFor();
+    await row.getByText('In progress').waitFor();
+  });
+
+  await test('quick actions: add course, assignment and grade without leaving the dashboard', async () => {
+    const qa = region(page, 'Quick actions');
+    await qa.getByRole('button', { name: 'Add course' }).click();
+    let d = page.getByRole('dialog');
+    await d.getByLabel('Course code (required)').fill('BIO 150');
+    await d.getByLabel('Course name (required)').fill('Biology Test');
+    await d.getByLabel('Instructor', { exact: true }).fill('Prof. Test');
+    await d.getByLabel('Grading categories from the syllabus').fill('Essays 100');
+    await d.getByRole('button', { name: 'Save' }).click();
+    await region(page, 'Your courses').getByText('BIO 150 · Biology Test').waitFor();
+
+    await qa.getByRole('button', { name: 'Add assignment' }).click();
+    d = page.getByRole('dialog');
+    await d.getByLabel('Course (required)').selectOption({ label: 'BIO 150 · Biology Test' });
+    await d.getByLabel('Title (required)').fill('Cell essay');
+    await d.getByLabel('Due date').fill(dayKey(2));
+    await d.getByLabel('Estimated time (minutes)').fill('90');
+    await d.getByLabel('Points possible').fill('20');
+    await d.getByLabel('Grading category').selectOption({ label: 'Essays (100%)' });
+    await d.getByLabel('Break it into steps').fill('Outline\nDraft');
+    await d.getByRole('button', { name: 'Save' }).click();
+    const row = region(page, 'Upcoming assignments').locator('.assignment-row', { hasText: 'Cell essay' });
+    await row.getByText('1 h 30 min').waitFor();
+    await row.getByText('100%').waitFor(); // grade weight: only item in a 100% category
+
+    await qa.getByRole('button', { name: 'Record grade' }).click();
+    d = page.getByRole('dialog');
+    await d.getByLabel('Course (required)').selectOption({ label: 'BIO 150 · Biology Test' });
+    await d.getByLabel('For').selectOption({ label: 'Cell essay' });
+    await d.getByLabel('Points earned (required)').fill('18');
+    await d.getByRole('button', { name: 'Save' }).click();
+    await region(page, 'BIO 150 · Biology Test').getByText('90%').waitFor();
+    assert((await region(page, 'Upcoming assignments').getByText('Cell essay').count()) === 0, 'graded work still listed as upcoming');
+  });
+  await test('quick actions: calendar event and study block appear in today’s schedule', async () => {
+    const qa = region(page, 'Quick actions');
+    await qa.getByRole('button', { name: 'Add calendar event' }).click();
+    let d = page.getByRole('dialog');
+    await d.getByLabel('Title (required)').fill('Dentist');
+    await d.getByLabel('Type').selectOption({ label: 'Appointment' });
+    await d.getByLabel('Starts').fill('23:00');
+    await d.getByLabel('Ends').fill('23:30');
+    await d.getByRole('button', { name: 'Save' }).click();
+    await region(page, 'Today’s schedule').getByText('Dentist').waitFor();
+
+    await qa.getByRole('button', { name: 'Schedule study time' }).click();
+    d = page.getByRole('dialog');
+    await d.getByLabel('Date (required)').fill(dayKey(1));
+    await d.getByLabel('Start (required)').fill('11:00');
+    await d.getByRole('button', { name: 'Save' }).click();
+    const s = region(page, 'Today’s schedule');
+    await s.scrollIntoViewIfNeeded();
+    await s.getByRole('radio', { name: 'Tomorrow' }).check({ force: true });
+    await s.locator('.tl-flex', { hasText: /Work on|Prepare|Study for/ }).first().waitFor();
+    await s.getByRole('radio', { name: 'Today' }).check({ force: true });
+  });
+  await test('quick actions: class notes and document upload are saved to Academic Resources', async () => {
+    const qa = region(page, 'Quick actions');
+    await qa.getByRole('button', { name: 'Add class notes' }).click();
+    let d = page.getByRole('dialog');
+    await d.getByLabel('Title').fill('Mitosis notes');
+    await d.getByLabel('Notes').fill('Prophase, metaphase, anaphase, telophase.');
+    await d.getByRole('button', { name: 'Save' }).click();
+    await qa.getByRole('button', { name: 'Upload academic document' }).click();
+    d = page.getByRole('dialog');
+    await d.getByLabel('File (required)').setInputFiles({ name: 'rubric.txt', mimeType: 'text/plain', buffer: Buffer.from('Rubric') });
+    await d.getByRole('button', { name: 'Upload' }).click();
+    await page.goto(`${BASE}/#/resources`);
+    await page.getByText('Mitosis notes').waitFor();
+    await page.getByText('rubric.txt', { exact: true }).waitFor();
+    await page.goto(BASE);
+    await page.waitForSelector('h1');
+  });
+  await test('unfinished quick-action forms are kept as drafts', async () => {
+    const qa = region(page, 'Quick actions');
+    await qa.getByRole('button', { name: 'Add assignment' }).click();
+    await page.getByRole('dialog').getByLabel('Title (required)').fill('Half-written idea');
+    await page.waitForTimeout(500);
+    await page.keyboard.press('Escape');
+    await page.reload();
+    await page.waitForSelector('h1');
+    await qa.getByRole('button', { name: 'Add assignment' }).click();
+    const d = page.getByRole('dialog');
+    await d.getByText('We kept what you had typed last time').waitFor();
+    assert((await d.getByLabel('Title (required)').inputValue()) === 'Half-written idea', 'draft lost');
+    await d.getByRole('button', { name: 'Cancel' }).click();
+  });
+
+  await test('focus mode shows only the essentials, and the timer survives leaving and reloading', async () => {
+    await region(page, 'Quick actions').getByRole('button', { name: 'Start study session' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Start timer' }).click();
+    for (const h of ['Instructions', 'Next step', 'Estimated work left', 'Study timer']) await page.getByRole('heading', { name: h }).waitFor();
+    assert((await page.locator('.widget').count()) === 0, 'widgets visible in focus mode');
+    assert(!(await page.locator('aside.sidebar').isVisible()), 'sidebar visible in focus mode');
+    await page.waitForTimeout(1300);
+    assert((await page.getByRole('timer').innerText()) !== '00:00', 'timer not running');
+    await page.screenshot({ path: path.join(SHOTS, 'p2-focus-laptop.png') });
+    await page.keyboard.press('Escape');
+    const banner = page.getByRole('region', { name: 'Paused study session' });
+    await banner.waitFor();
+    await page.reload();
+    await banner.waitFor();
+    await banner.getByRole('button', { name: 'Resume focus' }).click();
+    await page.getByRole('timer').waitFor();
+    await page.getByRole('button', { name: 'Finish & log time' }).click();
+    await page.getByRole('button', { name: 'Start timer' }).waitFor();
+    await page.getByRole('button', { name: 'Exit focus mode' }).click();
+    await page.locator('.widget').first().waitFor();
+  });
+
+  await test('customize: hide and reorder sections, remembered after reload', async () => {
+    await page.getByRole('button', { name: 'Customize' }).click();
+    const d = page.getByRole('dialog');
+    await d.getByRole('checkbox', { name: 'Workload outlook' }).uncheck();
+    await d.getByRole('button', { name: 'Move Quick actions up' }).click();
+    await d.getByRole('button', { name: 'Done' }).click();
+    await page.waitForTimeout(300);
+    await page.reload();
+    await page.waitForSelector('h1');
+    const t = await widgetTitles(page);
+    assert(!t.includes('Workload outlook'), 'hidden section still shown');
+    assert(t.indexOf('Quick actions') === t.indexOf('Academic overview') + 1 || t.indexOf('Quick actions') < t.indexOf('Your courses'), `order: ${t.join(', ')}`);
+    await page.getByRole('button', { name: 'Customize' }).click();
+    await d.getByRole('radio', { name: 'Today', exact: true }).check({ force: true });
+    await d.getByRole('button', { name: 'Done' }).click();
+    const today = await widgetTitles(page);
+    assert(JSON.stringify([...today].sort()) === JSON.stringify(['Quick actions', 'Today’s priorities', 'Today’s schedule', 'Upcoming assignments']), today.join(', '));
+    await page.getByRole('button', { name: 'Customize' }).click();
+    await d.getByRole('button', { name: 'Reset layout' }).click();
+    await d.getByRole('button', { name: 'Done' }).click();
+    assert((await widgetTitles(page)).length === 9, 'reset did not restore all sections');
+  });
+  await test('course colour and collapsed course cards are remembered', async () => {
+    const card = region(page, 'HSC 201 · Anatomy & Physiology I (sample)');
+    await card.getByRole('button', { name: 'Colour & unit for HSC 201' }).click();
+    const d = page.getByRole('dialog');
+    await d.getByRole('radio', { name: 'Sage' }).check({ force: true });
+    await d.getByRole('button', { name: 'Save' }).click();
+    const toggle = card.getByRole('button', { name: /HSC 201/ }).first();
+    await toggle.click();
+    await page.waitForTimeout(300);
+    await page.reload();
+    await page.waitForSelector('h1');
+    const bg = await card.locator('.course-dot').evaluate((e) => getComputedStyle(e).backgroundColor);
+    assert(bg === 'rgb(184, 199, 177)', `colour is ${bg}`);
+    assert((await card.getByRole('button', { name: /HSC 201/ }).first().getAttribute('aria-expanded')) === 'false', 'collapse not kept');
+    await card.getByRole('button', { name: /HSC 201/ }).first().click();
+  });
+  await test('routines: tick, pause, resume and reschedule without losing progress', async () => {
+    const r = region(page, 'Daily academic check-in');
+    await r.getByRole('checkbox', { name: 'Review upcoming deadlines' }).click();
+    await r.getByText('1 of 3 done').waitFor();
+    await r.getByRole('button', { name: 'Pause Daily academic check-in' }).click();
+    await page.getByRole('button', { name: 'Resume Daily academic check-in' }).click();
+    await r.getByText('1 of 3 done').waitFor();
+    await r.getByRole('button', { name: 'Move to tomorrow' }).click();
+    await r.getByText(/Moved to/).waitFor();
+    await page.reload();
+    await page.waitForSelector('h1');
+    await r.getByRole('button', { name: 'Bring it back now' }).click();
+    await r.getByText('1 of 3 done').waitFor();
+  });
+  await test('filters narrow the dashboard to one course and are remembered', async () => {
+    await page.getByRole('region', { name: 'Dashboard filters' }).getByLabel('Course').selectOption({ label: 'ENG 102' });
+    await page.waitForTimeout(300);
+    await page.reload();
+    await page.waitForSelector('h1');
+    const courses = region(page, 'Your courses');
+    await courses.getByText('ENG 102 · Academic Writing (sample)').waitFor();
+    assert((await courses.getByText('HSC 201').count()) === 0, 'filter not applied');
+    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await courses.getByText('HSC 201 · Anatomy & Physiology I (sample)').waitFor();
+  });
+  await test('dashboard updates when records change elsewhere (archiving a term)', async () => {
+    await page.goto(`${BASE}/#/settings#academic-structure`);
+    await page.getByRole('button', { name: 'Archive Sample Term' }).click();
+    await page.getByRole('status').getByText(/Archived/).waitFor();
+    await page.goto(BASE);
+    await page.waitForSelector('h1');
+    const courses = region(page, 'Your courses');
+    await courses.getByText('CBE 110 · Foundations Competency (sample)').waitFor();
+    assert((await courses.getByText('HSC 201').count()) === 0, 'archived courses still shown');
+    await page.goto(`${BASE}/#/settings#academic-structure`);
+    await page.getByRole('button', { name: 'Show archived (1)' }).click();
+    await page.getByRole('button', { name: 'Restore' }).click();
+    await page.getByRole('status').getByText(/Restored/).waitFor();
+    await page.goto(BASE);
+    await region(page, 'Your courses').getByText('HSC 201 · Anatomy & Physiology I (sample)').waitFor();
+  });
+  await test('simple view shows only the main focus, schedule and quick actions', async () => {
+    await page.getByRole('button', { name: 'Customize' }).click();
+    await page.getByRole('dialog').getByRole('radio', { name: 'Simple' }).check({ force: true });
+    await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
+    const t = await widgetTitles(page);
+    assert(JSON.stringify(t) === JSON.stringify(['Today’s priorities', 'Today’s schedule', 'Quick actions']), t.join(', '));
+    assert((await page.locator('.secondary-list').count()) === 0, 'secondary priorities shown in simple view');
+    await page.getByRole('button', { name: 'Customize' }).click();
+    await page.getByRole('dialog').getByRole('radio', { name: 'Standard' }).check({ force: true });
+    await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
+  });
+  for (const mode of ['Standard', 'Detailed']) {
+    await test(`dashboard (${mode.toLowerCase()} view) has no accessibility violations`, async () => {
+      await page.getByRole('button', { name: 'Customize' }).click();
+      await page.getByRole('dialog').getByRole('radio', { name: mode }).check({ force: true });
+      await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
+      await page.waitForTimeout(200);
+      await axe(page, `Dashboard ${mode}`);
+    });
+  }
+  await test('every quick-action form and the customize panel pass accessibility checks', async () => {
+    const names = ['Add assignment', 'Add calendar event', 'Record grade', 'Start study session', 'Add class notes', 'Update assignment progress', 'Schedule study time', 'Upload academic document', 'Add course'];
+    for (const n of names) {
+      await region(page, 'Quick actions').getByRole('button', { name: n }).click();
+      await page.getByRole('dialog').waitFor();
+      await axe(page, `Modal: ${n}`);
+      await page.keyboard.press('Escape');
+      await page.getByRole('dialog').waitFor({ state: 'hidden' });
+    }
+    await page.getByRole('button', { name: 'Customize' }).click();
+    await axe(page, 'Customize panel');
+    await page.keyboard.press('Escape');
+  });
+  await test('focus view passes accessibility checks', async () => {
+    await page.getByRole('button', { name: 'Focus mode' }).click();
+    await page.getByRole('heading', { name: 'Study timer' }).waitFor();
+    await page.waitForTimeout(400); // let the button's colour transition finish
+    await axe(page, 'Focus view');
+    await page.keyboard.press('Escape');
+  });
+  await test('no console errors on the dashboard', async () => assert(errors.length === 0, errors.join('\n')));
+  await ctx.close();
+}
+for (const [name, viewport] of VIEWPORTS) {
+  const { ctx, page } = await freshContext(viewport);
+  await page.getByRole('button', { name: 'Explore with sample data' }).click();
+  await page.getByText('Suggested main focus').waitFor();
+  await test(`dashboard at ${name} ${viewport.width}px: no sideways scrolling, including forms and focus view`, async () => {
+    await noHorizontalScroll(page, 'dashboard');
+    await page.screenshot({ path: path.join(SHOTS, `p2-dashboard-${name}.png`), fullPage: true });
+    await region(page, 'Quick actions').getByRole('button', { name: 'Add assignment' }).click();
+    await page.getByRole('dialog').waitFor();
+    const fits = await page.getByRole('dialog').evaluate((d) => d.scrollWidth <= d.clientWidth + 1 && d.getBoundingClientRect().right <= window.innerWidth);
+    assert(fits, 'form wider than the screen');
+    if (name === 'phone') await page.screenshot({ path: path.join(SHOTS, 'p2-form-phone.png') });
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Start focus session' }).click();
+    await page.getByRole('timer').waitFor();
+    await noHorizontalScroll(page, 'focus view');
+    if (name === 'phone') await page.screenshot({ path: path.join(SHOTS, 'p2-focus-phone.png'), fullPage: true });
+  });
+  await ctx.close();
+}
+
+console.log('\nPhase 3 · Courses & terms');
+{
+  const { ctx, page, errors } = await freshContext();
+  const dialog = () => page.getByRole('dialog');
+  const tab = (name) => page.getByRole('navigation', { name: 'Course sections' }).getByRole('link', { name, exact: true });
+  let courseUrl = '';
+
+  await test('guided setup creates a school, term and course with only the essentials', async () => {
+    await page.goto(`${BASE}/#/courses/new`);
+    await page.getByRole('heading', { name: /Step 1 of 5/ }).waitFor();
+    await axe(page, 'Course setup');
+    await page.getByLabel('School name (required)').fill('Northfield College (test)');
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByRole('heading', { name: /Step 2 of 5/ }).waitFor();
+    await page.getByRole('button', { name: 'Next' }).click(); // empty term → errors, stays on step 2
+    await page.getByText('A term name is needed').waitFor();
+    await page.getByLabel('Term name (required)').fill('Spring 2027');
+    await page.getByLabel('Starts (required)').fill('2027-01-11');
+    await page.getByLabel('Ends (required)').fill('2027-05-14');
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByLabel('Course code').fill('BIO 210');
+    await page.getByLabel('Course name').fill('Microbiology');
+    await page.getByLabel('Credit hours').fill('4');
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByRole('button', { name: 'Review' }).click();
+    await page.getByText('Northfield College (test) (new)').waitFor();
+    await page.getByRole('button', { name: 'Create course' }).click();
+    await page.getByRole('heading', { name: 'Next steps' }).waitFor();
+    await axe(page, 'Course created');
+    await page.getByRole('link', { name: /Open the course/ }).click();
+    await page.getByRole('heading', { level: 1, name: 'BIO 210 · Microbiology' }).waitFor();
+    courseUrl = page.url();
+  });
+
+  await test('the wizard keeps a half-finished setup as a draft', async () => {
+    await page.goto(`${BASE}/#/courses/new`);
+    await page.getByRole('radio', { name: 'A new school' }).check({ force: true });
+    await page.getByLabel('School name (required)').fill('Half-typed school');
+    await page.waitForTimeout(500);
+    await page.reload();
+    await page.getByText('We kept your progress from last time.').waitFor();
+    assert((await page.getByLabel('School name (required)').inputValue()) === 'Half-typed school', 'draft lost');
+  });
+
+  await test('overlapping and self-paced terms are both allowed, and the overlap is explained', async () => {
+    await page.goto(`${BASE}/#/courses/manage/terms`);
+    await page.getByRole('button', { name: 'Add a term' }).click();
+    await dialog().getByLabel('Term name (required)').fill('Summer accelerated (test)');
+    await dialog().getByLabel('Kind of term').selectOption('accelerated');
+    await dialog().getByLabel('First day (required)').fill('2027-05-01');
+    await dialog().getByLabel('Last day (required)').fill('2027-06-20');
+    await dialog().getByRole('button', { name: 'Save' }).click();
+    await page.getByText(/Overlaps with Spring 2027/).first().waitFor();
+    await page.getByRole('button', { name: 'Add a term' }).click();
+    await dialog().getByLabel('Term name (required)').fill('Self-paced (test)');
+    await dialog().getByLabel('Kind of term').selectOption('self_paced');
+    await dialog().getByLabel('First day (required)').fill('2027-01-01');
+    await dialog().getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('heading', { name: 'Self-paced (test)' }).waitFor();
+    await axe(page, 'Terms');
+  });
+
+  const importSyllabus = async () => {
+    await page.goto(courseUrl);
+    await tab('Syllabus').click();
+    await page.getByRole('button', { name: 'Import from a syllabus' }).click();
+    await dialog().getByLabel('Syllabus file').setInputFiles(path.join(here, '../fixtures/sample-syllabus.txt'));
+    await page.getByRole('dialog', { name: 'Review before importing' }).waitFor();
+  };
+  const confirmAll = async () => {
+    const d = page.getByRole('dialog', { name: 'Review before importing' });
+    for (let i = 0; i < 40; i++) {
+      const box = d.getByRole('checkbox', { name: /I checked/, checked: false }).first();
+      if (!(await box.count())) break;
+      await box.check();
+    }
+  };
+
+  await test('syllabus import: review first, ambiguous items need confirmation, then everything is linked', async () => {
+    await importSyllabus();
+    const d = page.getByRole('dialog', { name: 'Review before importing' });
+    await d.getByText('Jordan Ellis').first().waitFor();
+    const importBtn = d.getByRole('button', { name: 'Import selected' });
+    assert(await importBtn.isDisabled(), 'import allowed before ambiguous dates were confirmed');
+    await axe(page, 'Syllabus review');
+    await confirmAll();
+    assert(await importBtn.isEnabled(), 'import still blocked after confirming');
+    await importBtn.click();
+    await page.getByRole('dialog', { name: 'Syllabus imported' }).getByText(/Added .*assignment/).waitFor();
+    await page.getByRole('button', { name: 'Done' }).click();
+    await tab('Instructor').click();
+    await page.getByRole('heading', { name: /Jordan Ellis/ }).waitFor();
+    await tab('Exams').click();
+    await page.getByText('Midterm exam').waitFor();
+    await tab('Syllabus').click();
+    await page.getByText('sample-syllabus.txt').first().waitFor(); // the original file is kept
+  });
+
+  await test('importing the same syllabus again adds nothing twice', async () => {
+    await importSyllabus();
+    await page.getByText(/You imported this same syllabus/).waitFor();
+    await confirmAll();
+    const d = page.getByRole('dialog', { name: 'Review before importing' });
+    const btn = d.getByRole('button', { name: 'Import selected' });
+    if (await btn.isEnabled()) {
+      await btn.click();
+      await page.getByRole('dialog', { name: 'Syllabus imported' }).waitFor();
+      await page.getByRole('button', { name: 'Done' }).click();
+    } else await d.getByRole('button', { name: 'Cancel' }).click();
+    await tab('Exams').click();
+    await page.locator('.item-title', { hasText: /^Midterm exam$/ }).first().waitFor();
+    const mids = await page.locator('.item-title', { hasText: /^Midterm exam$/ }).count();
+    assert(mids === 1, `midterm listed ${mids} times`);
+    await tab('Quizzes').click();
+    await page.locator('.item-title', { hasText: /^Quiz 1$/ }).first().waitFor();
+    assert((await page.locator('.item-title', { hasText: /^Quiz 1$/ }).count()) === 1, 'quiz duplicated');
+  });
+
+  await test('a PDF syllabus is read on this device and shown for review', async () => {
+    const pdfPage = await ctx.newPage();
+    const text = readFileSync(path.join(here, '../fixtures/sample-syllabus.txt'), 'utf8');
+    await pdfPage.setContent(`<pre style="font: 12px sans-serif; white-space: pre-wrap">${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>`);
+    const pdf = await pdfPage.pdf();
+    await pdfPage.close();
+    await page.goto(courseUrl);
+    await tab('Syllabus').click();
+    await page.getByRole('button', { name: 'Import from a syllabus' }).click();
+    await dialog().getByLabel('Syllabus file').setInputFiles({ name: 'syllabus.pdf', mimeType: 'application/pdf', buffer: pdf });
+    const d = page.getByRole('dialog', { name: 'Review before importing' });
+    await d.getByText('Microbiology for Health Sciences').waitFor({ timeout: 20000 });
+    await d.getByText('Already in this course').first().waitFor(); // everything from the .txt import is recognised
+    await d.getByRole('button', { name: 'Cancel' }).click();
+  });
+
+  await test('units: weekly units from the dates, current-unit override, completed units can be hidden', async () => {
+    await tab('Units').click();
+    await page.getByRole('button', { name: 'Create weekly units from the dates' }).click();
+    await page.getByRole('region', { name: /^Week 4/ }).waitFor();
+    assert((await page.getByRole('region', { name: /^Week 1\b/ }).count()) === 1, 'week 1 duplicated by the generator');
+    const w1 = page.getByRole('region', { name: /^Week 1\b/ });
+    await w1.getByLabel('Status').selectOption('completed');
+    await page.getByRole('switch', { name: /Hide completed units/ }).or(page.getByRole('checkbox', { name: /Hide completed units/ })).first().click();
+    await page.getByText(/1 hidden/).waitFor();
+    assert((await page.getByRole('region', { name: /^Week 1\b/ }).count()) === 0, 'completed unit still shown');
+    await page.getByRole('switch', { name: /Hide completed units/ }).or(page.getByRole('checkbox', { name: /Hide completed units/ })).first().click();
+    await tab('Overview').click();
+    await page.getByLabel('Current unit').selectOption({ label: 'Week 2: Bacterial cell structure' });
+    await page.getByText('Chosen by you').waitFor();
+    await axe(page, 'Course overview');
+  });
+
+  await test('grading uses this course’s own structure and scale', async () => {
+    await tab('Grades').click();
+    await page.getByRole('heading', { name: 'Categories' }).waitFor();
+    await page.getByText('drops lowest 1').waitFor();
+    await page.getByRole('button', { name: 'Record a grade' }).click();
+    await dialog().getByLabel('For').selectOption({ label: '— Something else —' });
+    await dialog().getByLabel('Name (required)').or(dialog().getByLabel('Name')).first().fill('Lab check-in');
+    await dialog().getByLabel('Grading category').selectOption({ index: 2 });
+    await dialog().getByLabel(/Points earned/).fill('45');
+    await dialog().getByLabel(/Points possible/).fill('50');
+    await dialog().getByRole('button', { name: 'Save' }).click();
+    await page.locator('.standing-big', { hasText: '90% · A-' }).waitFor();
+    await page.getByRole('button', { name: 'Grading structure' }).click();
+    await axe(page, 'Grading structure');
+    await dialog().getByRole('radio', { name: 'Pass / fail' }).check({ force: true });
+    await dialog().getByRole('button', { name: 'Save' }).click();
+    await page.getByText('Pass / fail ·').waitFor();
+    await page.getByRole('button', { name: 'Grading structure' }).click();
+    await dialog().getByRole('radio', { name: 'Weighted categories' }).check({ force: true });
+    await dialog().getByRole('button', { name: 'Save' }).click();
+    await page.locator('.standing-big', { hasText: '90%' }).waitFor();
+  });
+
+  await test('every course tab is present in the same order and passes accessibility checks', async () => {
+    const names = await page.getByRole('navigation', { name: 'Course sections' }).getByRole('link').allInnerTexts();
+    assert(names.length === 14 && names[0] === 'Overview' && names[13] === 'Instructor', names.join(', '));
+    for (const n of names) {
+      await tab(n).click();
+      await page.waitForTimeout(150);
+      await axe(page, `Course tab ${n}`);
+    }
+  });
+
+  await test('records persist after a reload', async () => {
+    await page.reload();
+    await page.getByRole('heading', { level: 1, name: 'BIO 210 · Microbiology' }).waitFor();
+    await tab('Grades').click();
+    await page.getByText('Lab check-in').waitFor();
+  });
+
+  await test('archiving a course keeps its grades, units and documents, and it can be restored', async () => {
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('button', { name: 'Archive course' }).click();
+    await page.goto(`${BASE}/#/courses`);
+    await page.getByRole('button', { name: /Show archived courses \(1\)/ }).click();
+    await page.getByRole('button', { name: 'Restore' }).click();
+    await page.getByRole('link', { name: 'Open course BIO 210 · Microbiology' }).click();
+    await tab('Grades').click();
+    await page.getByText('Lab check-in').waitFor();
+    await tab('Units').click();
+    await page.getByRole('region', { name: /^Week 4/ }).waitFor();
+    await tab('Syllabus').click();
+    await page.getByText('sample-syllabus.txt').first().waitFor();
+  });
+
+  await test('one-course focus narrows the course list and the dashboard', async () => {
+    await page.getByRole('button', { name: 'Focus on this course' }).click();
+    await page.goto(`${BASE}/#/courses`);
+    await page.getByText(/Focusing on BIO 210/).waitFor();
+    await page.getByRole('button', { name: 'Show all courses' }).click();
+  });
+
+  await test('no console errors during course work', async () => assert(errors.length === 0, errors.join('\n')));
+  await ctx.close();
+}
+{
+  const { ctx, page, errors } = await freshContext();
+  await page.getByRole('button', { name: 'Explore with sample data' }).click();
+  await page.getByText('Suggested main focus').waitFor();
+  await test('Course Manager sections, Grade Tracker and Resources pass accessibility checks with sample data', async () => {
+    for (const [route, label] of [['/courses', 'Courses'], ['/courses/manage/terms', 'Terms'], ['/courses/manage/schools', 'Schools'], ['/courses/manage/instructors', 'Instructors'], ['/courses/manage/history', 'History'], ['/grades', 'Grade Tracker'], ['/resources', 'Resources']]) {
+      await page.goto(`${BASE}/#${route}`);
+      await page.waitForSelector('[data-page-heading]');
+      await page.waitForTimeout(200);
+      await axe(page, label);
+    }
+  });
+  await test('history keeps completed courses, earned credits and achievements', async () => {
+    await page.goto(`${BASE}/#/courses/manage/history`);
+    await page.getByText('BIO 101 · Introductory Biology (sample)').waitFor();
+    await page.getByText('Dean’s List (sample)').waitFor();
+  });
+  await test('completed units start collapsed; the current unit is marked', async () => {
+    await page.goto(`${BASE}/#/courses`);
+    await page.getByRole('link', { name: /Open course HSC 201/ }).click();
+    await page.getByRole('navigation', { name: 'Course sections' }).getByRole('link', { name: 'Units', exact: true }).click();
+    const w1 = page.getByRole('region', { name: 'Week 1: Body organisation' });
+    assert((await w1.getByRole('button').first().getAttribute('aria-expanded')) === 'false', 'completed unit open');
+    await page.getByRole('region', { name: 'Week 5: Integumentary system' }).getByText('Current').waitFor();
+  });
+  await test('no console errors with sample course data', async () => assert(errors.length === 0, errors.join('\n')));
+  await ctx.close();
+}
+for (const [name, viewport] of VIEWPORTS) {
+  const { ctx, page } = await freshContext(viewport);
+  await page.getByRole('button', { name: 'Explore with sample data' }).click();
+  await page.getByText('Suggested main focus').waitFor();
+  await test(`course pages at ${name} ${viewport.width}px: no sideways scrolling`, async () => {
+    await page.goto(`${BASE}/#/courses`);
+    await page.waitForSelector('[data-page-heading]');
+    await noHorizontalScroll(page, 'Course Manager');
+    await page.screenshot({ path: path.join(SHOTS, `p3-courses-${name}.png`), fullPage: true });
+    await page.getByRole('link', { name: /Open course HSC 201/ }).click();
+    await page.waitForSelector('[data-page-heading]');
+    await noHorizontalScroll(page, 'course overview');
+    await page.screenshot({ path: path.join(SHOTS, `p3-course-${name}.png`), fullPage: true });
+    await page.getByRole('navigation', { name: 'Course sections' }).getByRole('link', { name: 'Units', exact: true }).click();
+    await noHorizontalScroll(page, 'units');
+    if (name === 'laptop' || name === 'phone') await page.screenshot({ path: path.join(SHOTS, `p3-units-${name}.png`), fullPage: true });
+    for (const r of ['/grades', '/courses/new', '/courses/manage/history']) {
+      await page.goto(`${BASE}/#${r}`);
+      await page.waitForSelector('[data-page-heading]');
+      await noHorizontalScroll(page, r);
+    }
+    if (name === 'laptop') await page.screenshot({ path: path.join(SHOTS, 'p3-history-laptop.png'), fullPage: true });
+  });
+  await ctx.close();
+}
+
+await browser.close();
+console.log(`\n${passed} passed, ${failures.length} failed`);
+process.exit(failures.length ? 1 : 0);
