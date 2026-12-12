@@ -62,6 +62,12 @@ export class AcademicDB extends Dexie {
       documents: `${COMMON}, kind, schoolId, termId, courseId, assignmentId, unitId`,
       courses: `${COMMON}, schoolId, termId, programId, instructorId, status, code, repeatOfCourseId, currentUnitId`,
     });
+    // v4 (Phase 4): assignment workflow — repeating assignments, step templates, inbox.
+    this.version(4).stores({
+      recurrenceRules: `${COMMON}, courseId, categoryId`,
+      taskTemplates: `${COMMON}, kind`,
+      assignments: `${COMMON}, courseId, categoryId, dueAt, status, unitId, inbox, recurrenceId, [recurrenceId+occurrenceKey]`,
+    });
   }
 }
 
@@ -69,4 +75,4 @@ export interface AcademicDB extends EntityTables {}
 
 export const db = new AcademicDB();
 
-export const DB_SCHEMA_VERSION = 3;
+export const DB_SCHEMA_VERSION = 4;

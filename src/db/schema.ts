@@ -226,12 +226,25 @@ export type AssignmentKind =
   | 'lab'
   | 'clinical'
   | 'reading'
-  | 'other';
-export type AssignmentStatus = 'not_started' | 'in_progress' | 'submitted' | 'graded' | 'excused' | 'skipped';
+  | 'other'
+  // Phase 4
+  | 'essay'
+  | 'exam'
+  | 'seminar'
+  | 'homework'
+  | 'skills_assessment';
+/**
+ * Workflow stages. planning / review / ready were added in Phase 4; the
+ * finished ones (submitted, graded, excused, skipped) never count as open work.
+ */
+export type AssignmentStatus = 'not_started' | 'planning' | 'in_progress' | 'review' | 'ready' | 'submitted' | 'graded' | 'excused' | 'skipped';
 export type Priority = 'low' | 'normal' | 'high';
+/** Smart-priority levels (Phase 4). */
+export type PriorityLevel = 'critical' | 'high' | 'medium' | 'low';
 
 export interface Assignment extends BaseRecord {
-  courseId: ID;
+  /** Null while a quick-captured assignment waits in the inbox without a course. */
+  courseId: ID | null;
   categoryId?: ID | null;
   title: string;
   description?: string;
@@ -250,6 +263,56 @@ export interface Assignment extends BaseRecord {
   unit?: string;
   unitId?: ID | null;
   notes?: string;
+  /* ── Phase 4 ── */
+  /** Your own earlier target, before the official due date. */
+  targetAt?: ISODateTime | null;
+  /** Time spent outside the study timer, in minutes (timer sessions are added on top). */
+  actualMinutes?: number | null;
+  /** Your choice; null means the suggested priority is used. */
+  priorityOverride?: PriorityLevel | null;
+  /** Share of the course grade as stated by your instructor, when the categories cannot tell. */
+  weightPercent?: number | null;
+  rubric?: string;
+  /** Confirmation number or note from the submission page. */
+  submissionConfirmation?: string;
+  /** Assignments that must be finished first. */
+  dependsOn?: ID[];
+  /** 1 = captured quickly and still waiting to be organised. */
+  inbox?: Flag;
+  recurrenceId?: ID | null;
+  /** Occurrence number within its recurrence rule (1, 2, 3…). */
+  occurrenceKey?: string | null;
+}
+
+export type RepeatFrequency = 'weekly' | 'biweekly';
+/** A repeating responsibility, e.g. a weekly discussion post. */
+export interface RecurrenceRule extends BaseRecord {
+  courseId: ID;
+  title: string;
+  kind: AssignmentKind;
+  frequency: RepeatFrequency;
+  /** 0 = Sunday … 6 = Saturday. */
+  dueWeekday: number;
+  /** HH:MM */
+  dueTime: string;
+  startDate: ISODate;
+  /** Usually the semester's last day. */
+  endDate: ISODate;
+  categoryId?: ID | null;
+  estimatedMinutes?: number | null;
+  pointsPossible?: number | null;
+  /** Steps added to every occurrence (from a task template). */
+  steps?: string[];
+  /** Occurrences you deleted on purpose; they are never generated again. */
+  skippedKeys?: string[];
+  paused?: Flag;
+}
+
+/** Your own reusable list of steps for a kind of assignment. */
+export interface TaskTemplate extends BaseRecord {
+  name: string;
+  kind?: AssignmentKind | null;
+  steps: { title: string; minutes?: number | null }[];
 }
 
 export interface AssignmentSubtask extends BaseRecord {
@@ -261,6 +324,8 @@ export interface AssignmentSubtask extends BaseRecord {
   estimatedMinutes?: number | null;
   /** Optional day the student plans to do this step. */
   plannedFor?: ISODate | null;
+  /** Optional deadline for this step (Phase 4). */
+  dueOn?: ISODate | null;
 }
 
 export type ExamStatus = 'upcoming' | 'completed' | 'rescheduled' | 'cancelled';
@@ -635,6 +700,26 @@ export interface UserPreferences {
   courseFocusId: ID | null;
   /** Hide finished coursework in lists (history keeps everything). */
   hideCompleted: boolean;
+  /** Assignment Management Center: last view, filters and sort (kept when you switch views). */
+  assignmentsUI: AssignmentsUIPrefs;
+}
+
+export type AssignmentView = 'all' | 'today' | 'week' | 'upcoming' | 'overdue' | 'completed' | 'inbox' | 'course' | 'term' | 'calendar' | 'board';
+export type AssignmentSort = 'due' | 'priority' | 'course' | 'title' | 'added';
+export interface AssignmentFilters {
+  q: string;
+  courseId: ID | null;
+  termId: ID | null;
+  kind: AssignmentKind | null;
+  priority: PriorityLevel | null;
+  status: AssignmentStatus | null;
+}
+export interface AssignmentsUIPrefs {
+  view: AssignmentView;
+  sort: AssignmentSort;
+  filters: AssignmentFilters;
+  /** Month shown in the calendar view, "2027-02". Null = this month. */
+  calendarMonth: string | null;
 }
 
 export type WidgetId =
@@ -697,6 +782,8 @@ export interface TableRecordMap {
   achievements: Achievement;
   assignments: Assignment;
   assignmentSubtasks: AssignmentSubtask;
+  recurrenceRules: RecurrenceRule;
+  taskTemplates: TaskTemplate;
   exams: Exam;
   grades: Grade;
   classSchedules: ClassSchedule;
@@ -728,6 +815,8 @@ export const ENTITY_TABLES: EntityTable[] = [
   'achievements',
   'assignments',
   'assignmentSubtasks',
+  'recurrenceRules',
+  'taskTemplates',
   'exams',
   'grades',
   'classSchedules',
@@ -758,6 +847,8 @@ export const TABLE_LABELS: Record<EntityTable, { one: string; many: string }> = 
   achievements: { one: 'achievement', many: 'achievements' },
   assignments: { one: 'assignment', many: 'assignments' },
   assignmentSubtasks: { one: 'assignment step', many: 'assignment steps' },
+  recurrenceRules: { one: 'repeating assignment', many: 'repeating assignments' },
+  taskTemplates: { one: 'step template', many: 'step templates' },
   exams: { one: 'exam', many: 'exams' },
   grades: { one: 'grade', many: 'grades' },
   classSchedules: { one: 'class meeting pattern', many: 'class meeting patterns' },

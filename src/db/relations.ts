@@ -59,6 +59,10 @@ export const RELATIONS: Relation[] = [
   { child: 'assignments', field: 'courseId', parent: 'courses', onDelete: 'cascade' },
   { child: 'assignments', field: 'categoryId', parent: 'gradingCategories', onDelete: 'nullify' },
   { child: 'assignmentSubtasks', field: 'assignmentId', parent: 'assignments', onDelete: 'cascade' },
+  // Phase 4: a repeating rule belongs to its course; deleting a rule keeps the assignments it made.
+  { child: 'recurrenceRules', field: 'courseId', parent: 'courses', onDelete: 'cascade' },
+  { child: 'recurrenceRules', field: 'categoryId', parent: 'gradingCategories', onDelete: 'nullify' },
+  { child: 'assignments', field: 'recurrenceId', parent: 'recurrenceRules', onDelete: 'nullify' },
   { child: 'exams', field: 'courseId', parent: 'courses', onDelete: 'cascade' },
   { child: 'exams', field: 'categoryId', parent: 'gradingCategories', onDelete: 'nullify' },
 

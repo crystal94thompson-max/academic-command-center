@@ -3,6 +3,7 @@ import { updatePreferences } from './preferences';
 import { RELATIONS } from './relations';
 import { newId, nowISO } from './repository';
 import { ENTITY_TABLES, type BaseRecord, type EntityTable, type ID, type Recurrence } from './schema';
+import { occurrenceDates, occurrenceTitle } from '../lib/assignments';
 
 /**
  * Optional demonstration data. Everything here is fictional, generated
@@ -92,10 +93,28 @@ export async function loadDemoData() {
     description: 'Describe the cell structures you observed in Lab 2. Include the completed data table, a labelled sketch, and a short discussion (300–400 words) comparing plant and animal cells. Submit as one PDF.',
   };
   const a2 = { ...base(), courseId: c2.id, categoryId: cat4.id, title: 'Discussion post: source evaluation', kind: 'discussion' as const, dueAt: at(1, 23, 59), status: 'not_started' as const, priority: 'normal' as const, estimatedMinutes: 45, pointsPossible: 20 };
-  const a3 = { ...base(), courseId: c2.id, categoryId: cat5.id, title: 'Essay draft', kind: 'paper' as const, dueAt: at(12, 23, 59), status: 'not_started' as const, priority: 'normal' as const, estimatedMinutes: 240, pointsPossible: 100 };
+  const a7 = { ...base(), courseId: c2.id, categoryId: cat5.id, title: 'Essay outline', kind: 'essay' as const, dueAt: at(5, 23, 59), status: 'planning' as const, priority: 'normal' as const, estimatedMinutes: 60 };
+  // Your own earlier target date, and a dependency on the outline.
+  const a3 = { ...base(), courseId: c2.id, categoryId: cat5.id, title: 'Essay draft', kind: 'paper' as const, dueAt: at(12, 23, 59), targetAt: at(10, 17), dependsOn: [a7.id], status: 'not_started' as const, priority: 'normal' as const, estimatedMinutes: 240, pointsPossible: 100 };
   const a4 = { ...base(), courseId: c1.id, categoryId: cat3.id, title: 'Reading quiz: chapter 3', kind: 'quiz' as const, dueAt: at(-1, 23, 59), status: 'not_started' as const, priority: 'normal' as const, pointsPossible: 10, unitId: units[4].id };
   const a5 = { ...base(), courseId: c2.id, categoryId: cat4.id, title: 'Discussion post: introductions', kind: 'discussion' as const, dueAt: at(-1, 23, 59), status: 'submitted' as const, submittedAt: at(-1, 20), priority: 'normal' as const, estimatedMinutes: 30, pointsPossible: 20 };
   const a6 = { ...base(), courseId: c3.id, title: 'Competency project: care plan', kind: 'project' as const, dueAt: at(9, 23, 59), status: 'not_started' as const, priority: 'normal' as const, estimatedMinutes: 600 };
+  // A quick-captured item still waiting in the Assignment Inbox (no course or due date yet).
+  const inboxItem = { ...base(), courseId: null, title: 'Library research workshop sign-up (sample)', kind: 'other' as const, status: 'not_started' as const, priority: 'normal' as const, inbox: 1 as const };
+  // A weekly repeating discussion post, with its occurrences already created.
+  const rule = {
+    ...base(), courseId: c2.id, categoryId: cat4.id, title: 'Weekly reflection', kind: 'discussion' as const, frequency: 'weekly' as const,
+    dueWeekday: new Date(`${day(3)}T12:00:00`).getDay(), dueTime: '23:59', startDate: day(1), endDate: day(45), estimatedMinutes: 45, pointsPossible: 10,
+    steps: ['Do the week’s reading', 'Draft the post', 'Post it'], skippedKeys: [], paused: 0 as const,
+  };
+  const ruleItems = occurrenceDates(rule).map((o) => {
+    const [y, m, d] = o.date.split('-').map(Number);
+    return {
+      ...base(), courseId: c2.id, categoryId: cat4.id, title: occurrenceTitle(rule, o.n), kind: 'discussion' as const, dueAt: new Date(y, m - 1, d, 23, 59).toISOString(),
+      status: 'not_started' as const, priority: 'normal' as const, estimatedMinutes: 45, pointsPossible: 10, recurrenceId: rule.id, occurrenceKey: o.key, inbox: 0 as const,
+    };
+  });
+  const ruleSteps = ruleItems.flatMap((a) => rule.steps.map((title, i) => ({ ...base(), assignmentId: a.id, title, sortOrder: i, done: 0 as const })));
   const steps = ['Re-read the lab handout', 'Fill in the data table', 'Write the discussion section', 'Proofread and submit'].map((title, i) => ({
     ...base(), assignmentId: a1.id, title, sortOrder: i, done: (i === 0 ? 1 : 0) as 0 | 1, estimatedMinutes: 30,
   }));
@@ -130,8 +149,9 @@ export async function loadDemoData() {
     await db.gradingPolicies.bulkAdd(policies);
     await db.achievements.add(achievement);
     await db.gradingCategories.bulkAdd([cat1, cat2, cat3, cat4, cat5, cat6]);
-    await db.assignments.bulkAdd([a1, a2, a3, a4, a5, a6]);
-    await db.assignmentSubtasks.bulkAdd(steps);
+    await db.recurrenceRules.add(rule);
+    await db.assignments.bulkAdd([a1, a2, a3, a4, a5, a6, a7, inboxItem, ...ruleItems]);
+    await db.assignmentSubtasks.bulkAdd([...steps, ...ruleSteps]);
     await db.exams.add(exam);
     await db.grades.bulkAdd([grade, grade2]);
     await db.classSchedules.bulkAdd([meeting, lab]);

@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Plus, Trash2 } from 'lucide-react';
-import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useAssignmentPanel } from '../assignments/PanelProvider';
 import { Link } from 'react-router-dom';
 import { sortUnits, unitName } from '../../lib/courses';
 import {
@@ -21,7 +22,7 @@ import {
   uploadDocument,
 } from '../../db/actions';
 import { db } from '../../db/database';
-import { deleteRecord, describeImpact, getImpact, updateRecord } from '../../db/repository';
+import { deleteRecord } from '../../db/repository';
 import type { Assignment, AssignmentStatus, DeliveryMode, EventCategory, Weekday } from '../../db/schema';
 import { useDraft } from '../../hooks/useDraft';
 import { suggestCourseForFile } from '../../db/courseActions';
@@ -512,7 +513,7 @@ function StudyForm({ onClose }: { onClose: () => void }) {
   const [choice, setChoice] = useState(model.priorities[0]?.key ?? 'other');
   const [title, setTitle] = useState('');
   const [error, setError] = useState('');
-  const opts = model.priorities.slice(0, 8).map((p) => ({ value: p.key, label: `${p.title}${model.courseById.get(p.courseId) ? ` · ${model.courseById.get(p.courseId)!.code}` : ''}` }));
+  const opts = model.priorities.slice(0, 8).map((p) => ({ value: p.key, label: `${p.title}${p.courseId && model.courseById.get(p.courseId) ? ` · ${model.courseById.get(p.courseId)!.code}` : ''}` }));
   return (
     <FormModal
       title="Start a study session"
@@ -668,7 +669,7 @@ function ProgressForm({ spec, onClose }: { spec: Extract<ModalSpec, { kind: 'pro
     );
   return (
     <FormModal title="Update assignment progress" onClose={onClose} extraActions={<span className="small muted" style={{ marginRight: 'auto' }}>Changes save as you go.</span>}>
-      <SelectInput label="Assignment" value={id} onChange={setId} options={open.map((x) => ({ value: x.id, label: `${x.title}${model.courseById.get(x.courseId) ? ` · ${model.courseById.get(x.courseId)!.code}` : ''}` }))} />
+      <SelectInput label="Assignment" value={id} onChange={setId} options={open.map((x) => ({ value: x.id, label: `${x.title}${x.courseId && model.courseById.get(x.courseId) ? ` · ${model.courseById.get(x.courseId)!.code}` : ''}` }))} />
       {a && <ProgressControls key={a.id} assignment={a} />}
     </FormModal>
   );
@@ -676,105 +677,15 @@ function ProgressForm({ spec, onClose }: { spec: Extract<ModalSpec, { kind: 'pro
 
 /* ───────────────────────── Open / edit assignment ───────────────────────── */
 
-function EditAssignmentForm({ spec, onClose }: { spec: Extract<ModalSpec, { kind: 'editAssignment' }>; onClose: () => void }) {
-  const { model, open } = useDashboard();
-  const toast = useToast();
-  const courses = useCourseOptions();
-  const a = model.raw.assignments.find((x) => x.id === spec.id);
-  const due = splitISO(a?.dueAt);
-  const init = {
-    courseId: a?.courseId ?? '',
-    title: a?.title ?? '',
-    kind: a?.kind ?? 'assignment',
-    dueDate: due.date,
-    dueTime: due.time || '23:59',
-    priority: a?.priority ?? 'normal',
-    estimate: a?.estimatedMinutes != null ? String(a.estimatedMinutes) : '',
-    points: a?.pointsPossible != null ? String(a.pointsPossible) : '',
-    categoryId: a?.categoryId ?? '',
-    description: a?.description ?? '',
-  };
-  const { value: v, setValue, restored, reset } = useDraft(`qa.edit.${spec.id}`, init);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [confirm, setConfirm] = useState<string[] | null>(null);
-  const set = (k: keyof typeof init) => (x: string) => setValue((p) => ({ ...p, [k]: x }));
-  if (!a)
-    return (
-      <FormModal title="Assignment not found" onClose={onClose}>
-        <p>It may have been deleted or archived.</p>
-      </FormModal>
-    );
-  const cats = model.raw.categories.filter((c) => c.courseId === v.courseId);
-  return (
-    <>
-      <FormModal
-        title={a.title}
-        wide
-        restored={restored}
-        onClose={onClose}
-        submitLabel="Save changes"
-        extraActions={
-          <span className="row-actions" style={{ marginRight: 'auto' }}>
-            <Button variant="ghost" onClick={async () => setConfirm(describeImpact('assignments', await getImpact('assignments', a.id)))}>
-              <Trash2 size={16} aria-hidden /> Delete
-            </Button>
-            {!isDone(a) && (
-              <Button variant="ghost" onClick={() => open({ kind: 'grade', assignmentId: a.id })}>
-                Record grade
-              </Button>
-            )}
-          </span>
-        }
-        onSubmit={async () => {
-          const errs = required(v, [['title', 'A title']]);
-          setErrors(errs);
-          if (Object.keys(errs).length) return false;
-          await updateRecord('assignments', a.id, {
-            courseId: v.courseId,
-            title: v.title.trim(),
-            kind: v.kind as Assignment['kind'],
-            dueAt: toISO(v.dueDate, v.dueTime),
-            priority: v.priority as Assignment['priority'],
-            estimatedMinutes: numOrNull(v.estimate),
-            pointsPossible: numOrNull(v.points),
-            categoryId: v.categoryId || null,
-            description: v.description.trim() || undefined,
-          });
-          await reset();
-          toast('Changes saved.');
-        }}
-      >
-        <ProgressControls assignment={a} />
-        <hr className="ornament" style={{ margin: '8px 0' }} />
-        <div className="form-grid">
-          <TextInput label="Title" value={v.title} onChange={set('title')} required error={errors.title} />
-          <SelectInput label="Course" value={v.courseId} onChange={(x) => setValue((p) => ({ ...p, courseId: x, categoryId: '' }))} options={courses} />
-          <SelectInput label="Type" value={v.kind} onChange={set('kind')} options={ASSIGNMENT_KINDS} />
-          <TextInput label="Due date" type="date" value={v.dueDate} onChange={set('dueDate')} />
-          <TextInput label="Due time" type="time" value={v.dueTime} onChange={set('dueTime')} />
-          <TextInput label="Estimated time (minutes)" type="number" min={0} value={v.estimate} onChange={set('estimate')} hint="Leave blank if unsure." />
-          <TextInput label="Points possible" type="number" min={0} value={v.points} onChange={set('points')} />
-          {cats.length > 0 && <SelectInput label="Grading category" value={v.categoryId} onChange={set('categoryId')} options={cats.map((c) => ({ value: c.id, label: c.name }))} emptyLabel="— None —" />}
-        </div>
-        <Segmented legend="Importance" name={`prio-${a.id}`} value={v.priority} onChange={set('priority')} options={[{ value: 'low', label: 'Low' }, { value: 'normal', label: 'Normal' }, { value: 'high', label: 'High' }]} />
-        <TextArea label="Instructions" value={v.description} onChange={set('description')} rows={4} />
-      </FormModal>
-      <ConfirmDialog
-        open={!!confirm}
-        title="Delete this assignment?"
-        body={<p>“{a.title}” will be permanently removed. Its steps and reminders go with it; any recorded grade is kept.</p>}
-        details={confirm ?? []}
-        confirmLabel="Delete permanently"
-        onCancel={() => setConfirm(null)}
-        onConfirm={async () => {
-          await deleteRecord('assignments', a.id);
-          setConfirm(null);
-          onClose();
-          toast(`Deleted “${a.title}”.`);
-        }}
-      />
-    </>
-  );
+/** Opening an assignment now uses the shared detail side panel. */
+function OpenInPanel({ id, onClose }: { id: string; onClose: () => void }) {
+  const { openAssignment } = useAssignmentPanel();
+  useEffect(() => {
+    openAssignment(id);
+    onClose();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+  return null;
 }
 
 /* ───────────────────────── Schedule study time ───────────────────────── */
@@ -1011,7 +922,7 @@ export function ActionModal({ spec, onClose }: { spec: ModalSpec; onClose: () =>
     case 'progress':
       return <ProgressForm spec={spec} onClose={onClose} />;
     case 'editAssignment':
-      return <EditAssignmentForm spec={spec} onClose={onClose} />;
+      return <OpenInPanel id={spec.id} onClose={onClose} />;
     case 'scheduleStudy':
       return <ScheduleStudyForm spec={spec} onClose={onClose} />;
     case 'upload':

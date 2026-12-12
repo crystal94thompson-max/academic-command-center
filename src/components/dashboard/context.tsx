@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { DashboardModel } from '../../hooks/useDashboardData';
+import { ASSIGNMENT_CATEGORIES, STATUS_LABELS } from '../../lib/assignments';
 
 export type ModalSpec =
   | { kind: 'course' }
@@ -44,27 +45,9 @@ export const COURSE_COLORS = [
   { value: '#8E5A6B', name: 'Berry' },
 ];
 
-export const ASSIGNMENT_KINDS = [
-  { value: 'assignment', label: 'Assignment' },
-  { value: 'discussion', label: 'Discussion post' },
-  { value: 'discussion_reply', label: 'Discussion response' },
-  { value: 'quiz', label: 'Quiz' },
-  { value: 'project', label: 'Project' },
-  { value: 'paper', label: 'Paper' },
-  { value: 'lab', label: 'Lab' },
-  { value: 'clinical', label: 'Clinical' },
-  { value: 'reading', label: 'Reading' },
-  { value: 'other', label: 'Other' },
-];
+export const ASSIGNMENT_KINDS: { value: string; label: string }[] = ASSIGNMENT_CATEGORIES;
 
-export const STATUS_LABEL: Record<string, string> = {
-  not_started: 'Not started',
-  in_progress: 'In progress',
-  submitted: 'Submitted',
-  graded: 'Graded',
-  excused: 'Excused',
-  skipped: 'Set aside',
-};
+export const STATUS_LABEL: Record<string, string> = STATUS_LABELS;
 
 /** Local date + time inputs → ISO string. */
 export function toISO(date: string, time: string) {

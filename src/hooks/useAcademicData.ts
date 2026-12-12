@@ -16,9 +16,11 @@ import type {
   Instructor,
   LearningItem,
   Program,
+  RecurrenceRule,
   School,
   StudySession,
   SyllabusImport,
+  TaskTemplate,
   Term,
 } from '../db/schema';
 
@@ -47,13 +49,15 @@ export interface AcademicData {
   achievements: Achievement[];
   imports: SyllabusImport[];
   classSchedules: ClassSchedule[];
+  recurrenceRules: RecurrenceRule[];
+  taskTemplates: TaskTemplate[];
 }
 
 const all = <T,>(t: string) => db.table(t).toArray() as Promise<T[]>;
 
 export function useAcademicData(): AcademicData | undefined {
   return useLiveQuery(async () => {
-    const [schools, programs, terms, instructors, courses, units, items, policies, categories, assignments, steps, exams, grades, documents, sessions, goals, achievements, imports, classSchedules] =
+    const [schools, programs, terms, instructors, courses, units, items, policies, categories, assignments, steps, exams, grades, documents, sessions, goals, achievements, imports, classSchedules, recurrenceRules, taskTemplates] =
       await Promise.all([
         all<School>('schools'),
         all<Program>('programs'),
@@ -74,8 +78,10 @@ export function useAcademicData(): AcademicData | undefined {
         all<Achievement>('achievements'),
         all<SyllabusImport>('syllabusImports'),
         all<ClassSchedule>('classSchedules'),
+        all<RecurrenceRule>('recurrenceRules'),
+        all<TaskTemplate>('taskTemplates'),
       ]);
-    return { schools, programs, terms, instructors, courses, units, items, policies, categories, assignments, steps, exams, grades, documents, sessions, goals, achievements, imports, classSchedules };
+    return { schools, programs, terms, instructors, courses, units, items, policies, categories, assignments, steps, exams, grades, documents, sessions, goals, achievements, imports, classSchedules, recurrenceRules, taskTemplates };
   }, []);
 }
 

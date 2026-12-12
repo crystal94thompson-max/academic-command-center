@@ -240,7 +240,7 @@ function RemindersSection() {
   return (
     <Collapsible id="reminders" title="Reminders" defaultOpen={false}>
       <div className="stack-sm">
-        <Notice tone="sage">These are your defaults. Reminders start appearing once deadlines can be added (next build phase).</Notice>
+        <Notice tone="sage">These defaults are saved now. Reminder notifications are not sent yet — they will use these settings once they are built.</Notice>
         <Switch label="Reminders on" description="You can still see everything in the app when they are off." checked={r.enabled} onChange={(v) => update({ reminders: { ...r, enabled: v } })} />
         <div className="form-grid">
           <Field label="Most reminders in one day" htmlFor={maxId} hint="Anything over this is gathered into one summary.">

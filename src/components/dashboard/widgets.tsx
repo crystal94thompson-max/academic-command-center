@@ -18,7 +18,11 @@ import {
   Waves,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { pauseRoutine, rescheduleRoutine, resumeRoutine, startFocus, toggleRoutineStep } from '../../db/actions';
+import { pauseRoutine, rescheduleRoutine, resumeRoutine, startFocus, toggleRoutineStep, toggleStep } from '../../db/actions';
+import { deadlineInfo, isInbox, kindLabel } from '../../lib/assignments';
+import { DeadlineBadge } from '../assignments/bits';
+import { useAssignmentPanel } from '../assignments/PanelProvider';
+import { InstantCheck } from '../assignments/fields';
 import type { AssignmentWindow, WidgetId } from '../../db/schema';
 import { addDays, assignmentProgress, dateKey, formatMinutes, goalProgress, gradableItems, gradingWeight, isDone, isOverdue, parseDateKey, remainingWork, type DayItem, type Load, type PriorityItem } from '../../lib/academics';
 import { formatDate, formatTime, relativeDay } from '../../lib/format';
@@ -399,6 +403,7 @@ export function AssignmentsWidget() {
     .sort((a, b) => a.dueAt!.localeCompare(b.dueAt!));
   const counts = { overdue: model.assignments.filter((a) => isOverdue(a, now)).length };
   const undated = model.assignments.filter((a) => !isDone(a) && !a.dueAt).length;
+  const inbox = model.raw.assignments.filter((a) => a.archived === 0 && !isDone(a) && isInbox(a)).length;
 
   return (
     <div className="stack-sm">
@@ -422,13 +427,13 @@ export function AssignmentsWidget() {
             return (
               <li key={a.id} className="list-row assignment-row">
                 <div className="grow">
-                  <strong>{a.title}</strong>
+                  <strong>{a.title}</strong> <DeadlineBadge info={deadlineInfo(a, now, prefs.weekStartsOn)} />
                   <span className="meta-line small muted">
                     <CourseTag courseId={a.courseId} />
                     <span>
                       {when(a.dueAt!, prefs.timeFormat)} · {relativeDay(a.dueAt!)}
                     </span>
-                    <span>{(a.kind ?? 'assignment').replace(/^./, (x) => x.toUpperCase())}</span>
+                    <span>{kindLabel(a.kind)}</span>
                   </span>
                   <dl className="facts small">
                     <div>
@@ -471,6 +476,17 @@ export function AssignmentsWidget() {
         </ul>
       )}
       {undated > 0 && <p className="small muted">{undated} open assignment{undated === 1 ? ' has' : 's have'} no due date and {undated === 1 ? 'is' : 'are'} not shown here.</p>}
+      {inbox > 0 && (
+        <Notice tone="gold">
+          {inbox} quick-added item{inbox === 1 ? ' is' : 's are'} waiting in your Assignment Inbox.{' '}
+          <Link to="/assignments" onClick={() => update({ assignmentsUI: { ...prefs.assignmentsUI, view: 'inbox' } })}>
+            Sort the inbox
+          </Link>
+        </Notice>
+      )}
+      <p className="small">
+        <Link to="/assignments">All assignments, calendar and board</Link>
+      </p>
     </div>
   );
 }
@@ -745,6 +761,45 @@ export function ForecastWidget() {
 
 /* ───────────────────────── 9. Routines ───────────────────────── */
 
+/** Today's academic checklist: assignments due today and steps you set to finish today (or earlier). */
+function DueTodayChecklist() {
+  const { model } = useDashboard();
+  const { openAssignment } = useAssignmentPanel();
+  const today = model.today;
+  const open = model.assignments.filter((a) => !isDone(a));
+  const due = open.filter((a) => a.dueAt && dateKey(new Date(a.dueAt)) === today);
+  const byId = new Map(open.map((a) => [a.id, a]));
+  const steps = model.steps.filter((s) => s.archived === 0 && s.dueOn && s.dueOn <= today && byId.has(s.assignmentId) && (s.done === 0 || s.doneAt?.slice(0, 10) === today));
+  if (!due.length && !steps.length) return null;
+  return (
+    <section className="routine card" aria-label="Due today">
+      <h3 className="h-sm">Due today</h3>
+      <ul className="list">
+        {due.map((a) => (
+          <li key={a.id} className="list-row compact">
+            <span className="grow">
+              {a.title} <CourseTag courseId={a.courseId} />
+            </span>
+            <Button size="sm" variant="ghost" onClick={() => openAssignment(a.id)} aria-label={`Open ${a.title}`}>
+              Open
+            </Button>
+          </li>
+        ))}
+        {steps.map((s) => (
+          <li key={s.id} className="list-row compact">
+            <label className="check grow">
+              <InstantCheck checked={s.done === 1} onToggle={() => toggleStep(s.id)} />
+              <span style={s.done ? { textDecoration: 'line-through', color: 'var(--ink-muted)' } : undefined}>
+                {s.title} <span className="small muted">· {byId.get(s.assignmentId)!.title}{s.dueOn! < today ? ' (was due earlier)' : ''}</span>
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function RoutinesWidget() {
   const { model, open } = useDashboard();
   const today = model.today;
@@ -753,6 +808,7 @@ export function RoutinesWidget() {
   const paused = model.routines.filter((r) => r.routine.paused);
   return (
     <div className="stack-sm">
+      <DueTodayChecklist />
       {model.routines.length === 0 && <Empty>No routines yet.</Empty>}
       <div className="routine-grid">
         {active.map(({ routine, run, cadence }) => {

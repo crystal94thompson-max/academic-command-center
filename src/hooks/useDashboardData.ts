@@ -125,7 +125,8 @@ export function buildModel(raw: Raw, prefs: UserPreferences, now: Date) {
   const ids = new Set(courses.map((c) => c.id));
   const filtered = !!(f.schoolId || f.termId || f.courseId || prefs.courseFocusId);
   const inCourses = <T extends { courseId?: string | null }>(r: T) => (r.courseId ? ids.has(r.courseId) : !filtered);
-  const assignments = raw.assignments.filter((a) => ids.has(a.courseId));
+  // Assignments still in the inbox (no course yet) are kept unless a course filter is on.
+  const assignments = raw.assignments.filter(inCourses);
   const assignmentIds = new Set(assignments.map((a) => a.id));
   const steps = raw.steps.filter((s) => assignmentIds.has(s.assignmentId));
   const exams = raw.exams.filter((e) => ids.has(e.courseId));

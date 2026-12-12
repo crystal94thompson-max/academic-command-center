@@ -49,7 +49,7 @@ export default function ModulePage({ mod }: { mod: ModuleDef }) {
 
       <div className="stack">
         <Notice tone="sage" icon={<Hammer size={18} aria-hidden />}>
-          <strong>The foundation for this space is ready.</strong> Its tools — starting with “{mod.primaryAction}” — arrive in build phase {mod.phase}.
+          <strong>The foundation for this space is ready.</strong> Its tools — starting with “{mod.primaryAction}” — arrive in a later build.
           Records added elsewhere already show up here.
         </Notice>
 

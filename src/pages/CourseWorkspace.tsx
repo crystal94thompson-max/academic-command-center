@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, BookOpenCheck, Check, Circle, FileUp, Flag, Focus, GraduationCap, ListPlus, MoreHorizontal, Pencil, Plus, Sparkles } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpenCheck, Check, Circle, FileUp, Flag, Focus, GraduationCap, ListPlus, MoreHorizontal, Pencil, Plus, Repeat, Sparkles } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useParams } from 'react-router-dom';
 import { CourseTitleLink, Empty, ExtLink, gradeText, Meter, StatusBadge, timingText } from '../components/courses/bits';
@@ -7,6 +7,9 @@ import { DocumentLibrary } from '../components/courses/DocumentLibrary';
 import { useArchive } from '../components/courses/forms';
 import { CONTACT_PREFS, CourseIcon, courseName, DELIVERY, fmtDate, labelOf } from '../components/courses/labels';
 import { STATUS_LABEL } from '../components/dashboard/context';
+import { DeadlineBadge } from '../components/assignments/bits';
+import { useAssignmentPanel } from '../components/assignments/PanelProvider';
+import { deadlineInfo } from '../lib/assignments';
 import { Badge, Button, Collapsible, Notice, PageHeader, SelectInput, Switch } from '../components/ui';
 import { setAssignmentStatus } from '../db/actions';
 import { generateWeeklyUnits, moveUnit, reopenCourse, setCurrentUnit, setUnitStatus, toggleItem } from '../db/courseActions';
@@ -138,7 +141,7 @@ function CoursePage({ course, tab }: { course: Course; tab: TabId }) {
       <section aria-label={TABS.find((t) => t.id === tab)!.label} className="stack">
         {tab === 'overview' && <OverviewTab course={course} />}
         {tab === 'units' && <UnitsTab course={course} />}
-        {tab === 'assignments' && <Coursework course={course} kinds={['assignment', 'paper', 'project', 'lab', 'clinical', 'reading', 'other']} addKind="assignment" noun="assignments" />}
+        {tab === 'assignments' && <Coursework course={course} kinds={GENERAL_KINDS} addKind="assignment" noun="assignments" />}
         {tab === 'discussions' && <DiscussionsTab course={course} />}
         {tab === 'quizzes' && <Coursework course={course} kinds={['quiz']} addKind="quiz" noun="quizzes" />}
         {tab === 'exams' && <ExamsTab course={course} />}
@@ -456,7 +459,7 @@ function UnitCard({
   const name = unitName(course, unit);
   const groups: { title: string; rows: ReactNode[] }[] = [
     { title: 'Required readings', rows: it.filter((x) => x.kind === 'reading').map((x) => <ItemRow key={x.id} item={x} />) },
-    { title: 'Assignments', rows: byKind(['assignment', 'paper', 'project', 'lab', 'clinical', 'reading', 'other']).map((x) => <AssignmentRow key={x.id} a={x} />) },
+    { title: 'Assignments', rows: byKind(GENERAL_KINDS).map((x) => <AssignmentRow key={x.id} a={x} />) },
     { title: 'Discussion posts', rows: byKind(['discussion']).map((x) => <AssignmentRow key={x.id} a={x} />) },
     { title: 'Discussion responses', rows: byKind(['discussion_reply']).map((x) => <AssignmentRow key={x.id} a={x} />) },
     { title: 'Quizzes', rows: byKind(['quiz']).map((x) => <AssignmentRow key={x.id} a={x} />) },
@@ -562,13 +565,14 @@ function DoneToggle({ done, label, onToggle }: { done: boolean; label: string; o
 }
 
 function AssignmentRow({ a }: { a: Assignment }) {
-  const { quick } = useCourseUI();
+  const { quick, now } = useCourseUI();
+  const { prefs } = usePreferences();
   const done = isDone(a);
   return (
     <li className={`list-row compact ${done ? 'is-done' : ''}`}>
       <DoneToggle done={done} label={a.title} onToggle={() => setAssignmentStatus(a.id, done ? 'not_started' : 'submitted')} />
       <span className="grow">
-        <span className="item-title">{a.title}</span>
+        <span className="item-title">{a.title}</span> {!done && a.dueAt && <DeadlineBadge info={deadlineInfo(a, now, prefs.weekStartsOn)} />}
         <span className="small muted" style={{ display: 'block' }}>
           {a.dueAt ? `Due ${formatDate(a.dueAt)} · ${relativeDay(a.dueAt)}` : 'No due date'} · {STATUS_LABEL[a.status]}
         </span>
@@ -621,6 +625,9 @@ function ExamRow({ e }: { e: Exam }) {
 
 /* ───────────────────────── Coursework lists ───────────────────────── */
 
+/** Everything that is not a discussion, reply or quiz (those have their own tabs). */
+const GENERAL_KINDS: AssignmentKind[] = ['assignment', 'paper', 'essay', 'project', 'lab', 'clinical', 'reading', 'homework', 'seminar', 'skills_assessment', 'exam', 'other'];
+
 function useHideDone<T>(rows: T[], isDoneFn: (r: T) => boolean) {
   const { prefs, update } = usePreferences();
   const hidden = prefs.hideCompleted ? rows.filter(isDoneFn).length : 0;
@@ -631,6 +638,7 @@ function useHideDone<T>(rows: T[], isDoneFn: (r: T) => boolean) {
 
 function Coursework({ course, kinds, addKind, noun }: { course: Course; kinds: AssignmentKind[]; addKind: AssignmentKind; noun: string }) {
   const { data, quick } = useCourseUI();
+  const { repeat } = useAssignmentPanel();
   const rows = activeOnly(data.assignments)
     .filter((a) => a.courseId === course.id && kinds.includes(a.kind ?? 'assignment'))
     .sort((a, b) => (a.dueAt ?? '9').localeCompare(b.dueAt ?? '9'));
@@ -640,6 +648,9 @@ function Coursework({ course, kinds, addKind, noun }: { course: Course; kinds: A
       <div className="toolbar">
         <Button variant="primary" onClick={() => quick({ kind: 'assignment', courseId: course.id, assignmentKind: addKind })}>
           <Plus size={18} aria-hidden /> Add {addKind === 'quiz' ? 'a quiz' : 'an assignment'}
+        </Button>
+        <Button onClick={() => repeat({ courseId: course.id })}>
+          <Repeat size={18} aria-hidden /> Repeating {addKind === 'quiz' ? 'quiz' : 'assignment'}
         </Button>
         {toggle}
       </div>
@@ -651,6 +662,7 @@ function Coursework({ course, kinds, addKind, noun }: { course: Course; kinds: A
 
 function DiscussionsTab({ course }: { course: Course }) {
   const { data, quick } = useCourseUI();
+  const { repeat } = useAssignmentPanel();
   const all = activeOnly(data.assignments).filter((a) => a.courseId === course.id).sort((a, b) => (a.dueAt ?? '9').localeCompare(b.dueAt ?? '9'));
   const posts = useHideDone(all.filter((a) => a.kind === 'discussion'), isDone);
   const replies = useHideDone(all.filter((a) => a.kind === 'discussion_reply'), isDone);
@@ -662,6 +674,9 @@ function DiscussionsTab({ course }: { course: Course }) {
         </Button>
         <Button variant="secondary" onClick={() => quick({ kind: 'assignment', courseId: course.id, assignmentKind: 'discussion_reply' })}>
           <Plus size={18} aria-hidden /> Add a response
+        </Button>
+        <Button variant="secondary" onClick={() => repeat({ courseId: course.id })}>
+          <Repeat size={18} aria-hidden /> Weekly posts
         </Button>
         {posts.toggle}
       </div>

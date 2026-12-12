@@ -109,7 +109,7 @@ export function nextStep(a: Assignment, steps: AssignmentSubtask[]) {
 
 interface Gradable {
   id: string;
-  courseId: string;
+  courseId: string | null;
   categoryId?: string | null;
   pointsPossible?: number | null;
   excluded?: boolean;
@@ -128,6 +128,7 @@ export function gradableItems(assignments: Assignment[], exams: Exam[]): Gradabl
  * syllabus categories or point totals. Null when that cannot be known.
  */
 export function gradingWeight(item: Gradable, categories: GradingCategory[], items: Gradable[]): number | null {
+  if (!item.courseId) return null; // not filed under a course yet
   const cats = categories.filter((c) => c.courseId === item.courseId && c.archived === 0);
   const peers = items.filter((i) => i.courseId === item.courseId && !i.excluded);
   const weighted = cats.some((c) => (c.weight ?? 0) > 0);
@@ -230,7 +231,7 @@ export interface PriorityItem {
   kind: 'assignment' | 'exam';
   refId: string;
   title: string;
-  courseId: string;
+  courseId: string | null;
   due: string | null;
   score: number;
   reasons: string[];

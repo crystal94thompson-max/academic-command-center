@@ -4,12 +4,13 @@ A calm, structured academic planner for a working college student — built for
 predictability, one-step-at-a-time focus, and accountability without shame.
 All data lives on your device (IndexedDB). Nothing is sent to a server.
 
-**Status: Phase 3 — Course & Semester Management.** The foundation (Phase 1),
-the working dashboard (Phase 2), and now full course management: schools,
-programs, terms, courses with a workspace per course, units, instructors,
-grading structures, syllabus import, documents and academic history. The
-Course Manager, Grade Tracker and Academic Resources pages are working; the
-remaining module pages (Calendar, Assignment Tracker, Weekly Schedule, Study
+**Status: Phase 4 — Assignment & Deadline Management.** The foundation
+(Phase 1), the working dashboard (Phase 2), full course management (Phase 3),
+and now the Assignment Tracker: list, calendar and Kanban views, step-by-step
+breakdowns, explained priorities, repeating assignments, Quick add with an
+Assignment Inbox, and a detail side panel that opens from anywhere. The
+Course Manager, Assignment Tracker, Grade Tracker and Academic Resources pages
+are working; the remaining module pages (Calendar, Weekly Schedule, Study
 Center, Exam Planner, Goals, Automation) are still read-only previews.
 
 ## Run it
@@ -133,6 +134,82 @@ kept as a draft if you leave.
   on page change (but not when switching tabs inside a course), drafts in
   every form, and instructions one tap away from each assignment.
 
+## What Phase 4 adds — assignments and deadlines
+
+The **Assignment Tracker** (`#/assignments`) is the single place for every
+assignment, built on the same records the dashboard, courses and semesters use,
+so a change anywhere shows everywhere.
+
+* **Views** — All, Due today, This week, Upcoming, Overdue, Completed, Inbox,
+  By course, By semester, a month Calendar (an agenda of days with work due on
+  phones) and a Kanban Board. Search, course, semester, category, priority and
+  stage filters plus the sort order are kept when you switch views and after a
+  refresh. On phones the filters fold behind “Filters & sort”.
+* **Fields** — title; school, semester and course (courses are grouped by
+  school and semester); category; instructions; available date; due date and
+  time; your own earlier target date; estimated time; time already spent (study
+  timer sessions are added on top); priority override; total points; weight
+  (only if your syllabus states it — otherwise it is worked out from the
+  grading categories, or left unknown); grading category; week or module;
+  submission link and confirmation; rubric; files; notes; prerequisites (“must
+  be finished first”); repeating schedule. Categories: discussion posts,
+  discussion replies, quizzes, take-home or online exams, essays, research
+  papers, projects, readings, seminars, homework, clinical paperwork, skills
+  assessments, labs, general and other.
+* **Kanban workflow** — Not started, Planning, In progress, Ready for review,
+  Ready to submit, Submitted, Graded. Drag a card by its handle (mouse, pen or
+  touch; the board and page scroll while you hold near an edge) or use the
+  stage menu on each card (the keyboard and screen-reader route). Submitted
+  and graded work stops counting as unfinished in every list, count and
+  priority. Dropping on Graded without a grade offers to record one.
+* **Steps** — each with optional minutes and deadline, a checkbox, reordering
+  and inline renaming. Progress comes from ticked steps. Thirteen generic
+  starting templates (the research paper one is: review instructions, review
+  rubric, find sources, outline, introduction, body paragraphs, conclusion,
+  verify citations, proofread, submit) carry **no time estimates**, so nothing
+  is assumed; applying one twice adds nothing. Save any assignment's steps as
+  your own reusable template.
+* **Priority** — Critical, High, Medium or Low from time remaining, grade
+  weight, estimated remaining work against the time left, progress, overdue
+  status and prerequisites. Every level shows its reasons in plain words and
+  says what is unknown (“No time estimate yet”). Overdue work and anything due
+  within a day is always at least Critical. You can override the level; the
+  suggestion stays visible beside your choice.
+* **Detail side panel** — opens over any page (dashboard, course, tracker):
+  overview with countdown, progress and stage; why this priority; steps and
+  templates; every field with autosave and inline validation; instructions and
+  rubric; files (stored on this device); study sessions (schedule one, or
+  start a focus session); notes; grade (recorded into the course grade);
+  submission; repeating schedule; archive (with undo) and delete (confirmed).
+* **Repeating assignments** — weekly or every two weeks, due day and time, start
+  and end date (the course or semester end is suggested), optional points,
+  estimate and steps. Each due date becomes its own numbered assignment.
+  Saving again never makes copies: untouched future ones follow schedule
+  changes, ones past a shortened end date are archived (not deleted), started
+  or finished work is never touched, a deleted occurrence is never re-created,
+  and one you already entered by hand is skipped.
+* **Deadline intelligence** — Overdue, Due today, Due tomorrow, Due in 2–3
+  days, This week and Upcoming badges. Strong colours are kept for overdue and
+  urgent work only. Workload warnings flag days in the next two weeks with two
+  or more major assignments (a big kind of work, ≥10% of the grade, or an
+  estimate of three hours or more) and say why each one counts.
+* **Quick add** — in the header on every page (or Alt+N). Only a title is
+  needed; without a course and due date it waits in the **Assignment Inbox**
+  until you file it. Paste Canvas, Brightspace or syllabus text: it is kept
+  word for word as the instructions, and any title, due date, available date
+  and points written in it are offered as suggestions (with a note when, say,
+  the year was not written) that you can untick.
+* **Analytics** — active, overdue, still due this week, estimated work left
+  (and how many have no estimate), weekly completion, on-time submission
+  rate, workload by course, and estimated vs actual time on finished work —
+  all from your own records, shown as “—” when there is nothing to measure.
+* **Connected everywhere** — dashboard assignment rows show deadline badges,
+  an Inbox reminder and a link to the tracker; the daily checklist on the
+  dashboard lists assignments due today and steps whose deadline is today
+  (tick them off there); course tabs show deadline badges and offer repeating
+  assignments; each term card shows open, due-this-week and overdue counts
+  with a link to the tracker filtered to that semester.
+
 ## Architecture
 
 ```
@@ -169,7 +246,13 @@ reminders, routineTemplates, routineRuns (progress of a routine for one day or
 week; added in schema version 2), integrationConnections, and from schema
 version 3: gradingPolicies (one per course), units, learningItems (readings,
 seminars, lectures, materials), syllabusImports (fingerprint of each import,
-to avoid duplicates) and achievements — plus preferences and drafts.
+to avoid duplicates) and achievements; from schema version 4: recurrenceRules
+(repeating assignments, with the occurrences you deleted on purpose) and
+taskTemplates (your own step lists) — plus preferences and drafts. Version 4
+also adds assignment fields (target date, time spent, priority override,
+weight, rubric, submission confirmation, prerequisites, inbox flag, and the
+occurrence key that stops a repeating assignment being generated twice).
+Opening older saved data upgrades it in place without changing it.
 
 Duplicates are refused at the source (`lib/courses.ts` finders,
 `DuplicateError`): the same course code in the same term, the same instructor
@@ -225,7 +308,14 @@ pick the new table up automatically.
 
 ## Tests
 
-* `npm test` — 77 unit tests. Phase 3: term timing with breaks and
+* `npm test` — 106 unit tests. Phase 4: deadline bands and countdowns,
+  target dates, smart priority (overdue floor, weight, tight workload,
+  progress, prerequisites, overrides with reasons, unknowns stated),
+  views/filters/sort/grouping, workload warnings, analytics, repeating dates,
+  templates without duplicates, pasted-text suggestions, and database actions
+  — validation, duplicates, inbox filing, stage moves, steps and templates,
+  repeating generation that never duplicates and remembers deletions, and a
+  schema v3 → v4 upgrade that keeps existing data. Phase 3: term timing with breaks and
   open-ended terms, overlaps, registered credits, unit progress and current
   unit (by date and manual), weekly unit plans, letter scales and standings
   (weighted, points, pass/fail, extra credit, drop-lowest, no scale → no
@@ -241,7 +331,15 @@ pick the new table up automatically.
   zero, drop-lowest), priority scoring and overrides, day building with
   overnight shifts and exceptions, week summary, forecast, routine periods,
   focus timer, grade recording and routine pause/reschedule.
-* `npm run test:e2e` — 110 browser checks. Phase 3: guided setup from an
+* `npm run test:e2e` — 126 browser checks. Phase 4: every view with axe
+  scans, filters and sort kept across views and refresh, dragging cards across
+  the board (including columns that start off-screen) and the stage menu,
+  dashboard sync after a move, Quick add (title only, Alt+N, duplicate
+  refused), pasted Canvas text, panel autosave/validation/templates/progress/
+  override surviving refresh, the dashboard due-today checklist, repeating
+  assignments without duplicates, grade/submit/archive/undo from the panel,
+  course and term integration, no console errors, and no sideways scrolling
+  at all four widths. Phase 3: guided setup from an
   empty app, wizard drafts, overlapping and self-paced terms, syllabus import
   from text and PDF with required confirmations, re-import without
   duplicates, weekly units, current-unit override, hiding completed units,
@@ -267,8 +365,8 @@ pick the new table up automatically.
 * **Phase 2** ✓ Academic Dashboard.
 * **Phase 3** ✓ Course & semester management, Grade Tracker, Academic
   Resources, syllabus import.
-* **Next** — Assignment Tracker, Weekly Schedule, Academic Calendar, Study
-  Center and Exam Planner pages; CSV/Excel and .ics import/export; OCR for
-  scanned syllabi.
-* **Phase 4** — Goals, Automation Center (routines, capped reminders),
-  academic reset mode, LMS connectors (each only after it is built and tested).
+* **Phase 4** ✓ Assignment & deadline management.
+* **Next** — Weekly Schedule, Academic Calendar, Study Center and Exam Planner
+  pages; reminders/notifications; CSV/Excel and .ics import/export; OCR for
+  scanned syllabi; Goals, Automation Center, academic reset mode, LMS
+  connectors (each only after it is built and tested).

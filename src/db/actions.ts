@@ -164,7 +164,7 @@ export async function setAssignmentStatus(id: ID, status: AssignmentStatus) {
     const a = await db.assignments.get(id);
     if (!a?.submittedAt) patch.submittedAt = nowISO();
   }
-  if (status === 'not_started' || status === 'in_progress') patch.submittedAt = null;
+  if (['not_started', 'planning', 'in_progress', 'review', 'ready'].includes(status)) patch.submittedAt = null;
   await updateRecord('assignments', id, patch);
 }
 
@@ -328,7 +328,7 @@ export function addNotes(input: { courseId: ID | null; title: string; body: stri
   return createRecord('documents', { kind: 'notes', title: input.title.trim(), courseId: input.courseId, body: input.body, mimeType: 'text/plain' });
 }
 
-export async function uploadDocument(input: { file: File | Blob & { name?: string }; title: string; kind: DocumentKind; courseId: ID | null; unitId?: ID | null; tags?: string[] }) {
+export async function uploadDocument(input: { file: File | Blob & { name?: string }; title: string; kind: DocumentKind; courseId: ID | null; unitId?: ID | null; assignmentId?: ID | null; tags?: string[] }) {
   if (input.file.size > MAX_UPLOAD_BYTES) throw new Error('That file is larger than 25 MB. Try a smaller copy or save a link instead.');
   return db.transaction('rw', db.documents, db.documentBlobs, async () => {
     const doc = await createRecord('documents', {
@@ -336,6 +336,7 @@ export async function uploadDocument(input: { file: File | Blob & { name?: strin
       kind: input.kind,
       courseId: input.courseId,
       unitId: input.unitId ?? null,
+      assignmentId: input.assignmentId ?? null,
       tags: input.tags?.length ? input.tags : undefined,
       fileName: (input.file as File).name,
       mimeType: input.file.type || 'application/octet-stream',

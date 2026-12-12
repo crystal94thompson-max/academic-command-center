@@ -1,5 +1,5 @@
 /**
- * End-to-end checks for Phases 1–3: navigation, responsiveness, accessibility
+ * End-to-end checks for Phases 1–4: navigation, responsiveness, accessibility
  * (axe-core, WCAG 2.1 AA), keyboard use and data persistence.
  *
  * Usage: npm run build && npm run preview (in another terminal) && npm run test:e2e
@@ -425,7 +425,7 @@ const widgetTitles = (page) => page.locator('.widget > .collapsible-head .h').al
     await d.getByRole('button', { name: 'Add step' }).click();
     await d.getByRole('checkbox', { name: 'Find two sources' }).click();
     await page.waitForFunction(() => [...document.querySelectorAll('dialog input[type=checkbox]')].some((c) => c.checked));
-    await d.getByRole('button', { name: 'Cancel' }).click();
+    await d.getByRole('button', { name: 'Done', exact: true }).click();
     const row = r.locator('.assignment-row', { hasText: 'Discussion post: source evaluation' });
     await row.getByText('100%').waitFor();
     await row.getByText('In progress').waitFor();
@@ -950,6 +950,312 @@ for (const [name, viewport] of VIEWPORTS) {
       await noHorizontalScroll(page, r);
     }
     if (name === 'laptop') await page.screenshot({ path: path.join(SHOTS, 'p3-history-laptop.png'), fullPage: true });
+  });
+  await ctx.close();
+}
+
+console.log('\nPhase 4 · Assignments & deadlines');
+const isoDay = (offset) => {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const monthDay = (offset) => {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+};
+async function setView(page, name) {
+  await page.getByRole('group', { name: 'View' }).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+}
+/** Drags like a person: grab the handle, hold at the board's edge until the column scrolls into view, drop. */
+async function dragCard(page, title, stage) {
+  const handle = page.locator('.board-card', { hasText: title }).locator('.drag-handle');
+  await handle.scrollIntoViewIfNeeded();
+  const h = await handle.boundingBox();
+  await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(h.x + 30, h.y + 10, { steps: 4 });
+  const board = await page.locator('.board').boundingBox();
+  const col = page.locator(`.board-col[data-stage="${stage}"]`);
+  for (let i = 0; i < 80; i++) {
+    const c = await col.boundingBox();
+    if (c.x >= board.x - 1 && c.x + 60 <= board.x + board.width) {
+      await page.mouse.move(c.x + Math.min(c.width / 2, 80), h.y + 10, { steps: 6 });
+      await page.waitForTimeout(100);
+      const c2 = await col.boundingBox(); // re-aim once the board has stopped scrolling
+      await page.mouse.move(c2.x + c2.width / 2, h.y + 10, { steps: 3 });
+      break;
+    }
+    await page.mouse.move(c.x < board.x ? board.x + 20 : board.x + board.width - 20, h.y + 10);
+    await page.waitForTimeout(50);
+  }
+  await page.mouse.up();
+}
+{
+  const { ctx, page, errors } = await freshContext();
+  await page.getByRole('button', { name: 'Explore with sample data' }).click();
+  await page.getByText('Suggested main focus').waitFor();
+  const sheet = () => page.locator('dialog.sheet');
+  const modal = () => page.locator('dialog.modal[open]');
+
+  await test('Assignment Tracker lists real sample work with deadline and priority badges', async () => {
+    await page.locator('aside nav').getByRole('link', { name: 'Assignment Tracker' }).click();
+    await page.getByRole('heading', { level: 1, name: 'Assignment Tracker' }).waitFor();
+    const quiz = page.locator('.asg-item', { hasText: 'Reading quiz: chapter 3' });
+    await quiz.getByText(/^Overdue/).waitFor();
+    await quiz.getByText('Critical priority').waitFor();
+    await page.locator('.asg-item', { hasText: 'Weekly reflection 1' }).waitFor();
+    await axe(page, 'Assignment Tracker (all)');
+  });
+
+  await test('views: today, week, upcoming, overdue, completed, inbox, by course, by semester, calendar and board', async () => {
+    await setView(page, 'Overdue');
+    await page.locator('.asg-item', { hasText: 'Reading quiz: chapter 3' }).waitFor();
+    assert((await page.locator('.asg-item').count()) === 1, 'overdue view shows other work');
+    await setView(page, 'Completed');
+    await page.locator('.asg-item', { hasText: 'Discussion post: introductions' }).waitFor();
+    await setView(page, 'Inbox');
+    await page.locator('.asg-item', { hasText: 'Library research workshop sign-up (sample)' }).getByText(/needs a course and due date/).waitFor();
+    await setView(page, 'By course');
+    await page.getByRole('region', { name: 'ENG 102 · Academic Writing (sample)' }).waitFor();
+    await setView(page, 'By semester');
+    await page.getByRole('region', { name: 'Sample 8-Week Session' }).waitFor();
+    await axe(page, 'Assignment Tracker (by semester)');
+    await setView(page, 'Calendar');
+    await page.locator('.cal-head h2').waitFor();
+    await axe(page, 'Assignment Tracker (calendar)');
+    await setView(page, 'Board');
+    await page.getByRole('region', { name: /^Ready to submit, / }).waitFor();
+    await axe(page, 'Assignment Tracker (board)');
+    for (const v of ['Due today', 'This week', 'Upcoming', 'All']) await setView(page, v);
+  });
+
+  await test('filters and sort are kept when switching views and after a refresh', async () => {
+    const tools = page.getByRole('region', { name: 'Views and filters' });
+    await tools.getByLabel('Course').selectOption({ label: 'ENG 102 · Academic Writing (sample)' });
+    await tools.getByLabel('Sort by').selectOption('priority');
+    await page.getByText(/1 filter on/).waitFor();
+    assert((await page.locator('.asg-item', { hasText: 'Reading quiz' }).count()) === 0, 'course filter ignored');
+    await setView(page, 'Board');
+    assert((await page.locator('.board-card', { hasText: 'Reading quiz' }).count()) === 0, 'filter lost on board');
+    await page.locator('.board-card', { hasText: 'Essay draft' }).waitFor();
+    await page.waitForTimeout(300);
+    await page.reload();
+    await page.getByRole('heading', { level: 1, name: 'Assignment Tracker' }).waitFor();
+    assert((await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Board' }).getAttribute('aria-pressed')) === 'true', 'view not remembered');
+    assert((await tools.getByLabel('Sort by').inputValue()) === 'priority', 'sort not remembered');
+    await tools.getByRole('searchbox', { name: 'Search' }).fill('outline');
+    await page.waitForTimeout(400);
+    assert((await page.locator('.board-card').count()) === 1, 'search did not narrow the board');
+    await tools.getByRole('button', { name: 'Clear filters' }).click();
+    await page.locator('.board-card', { hasText: 'Reading quiz' }).waitFor();
+  });
+
+  await test('Kanban: drag a card to another stage; the change shows everywhere', async () => {
+    await dragCard(page, 'Lab report: cell structure', 'review');
+    await page.getByText('Moved “Lab report: cell structure” to Ready for review.').waitFor();
+    await page.locator('.board-col[data-stage="review"] .board-card', { hasText: 'Lab report: cell structure' }).waitFor();
+    // Keyboard alternative: the stage menu on the card.
+    await page.getByLabel('Stage for Essay outline').selectOption('ready');
+    await page.locator('.board-col[data-stage="ready"] .board-card', { hasText: 'Essay outline' }).waitFor();
+    const activeBefore = Number(await page.locator('.tile', { hasText: 'Active' }).locator('.tile-value').innerText());
+    await dragCard(page, 'Reading quiz: chapter 3', 'submitted');
+    await page.locator('.board-col[data-stage="submitted"] .board-card', { hasText: 'Reading quiz: chapter 3' }).waitFor();
+    await page.waitForFunction((n) => Number(document.querySelector('.tile .tile-value')?.textContent) === n - 1, activeBefore);
+    await page.locator('.tile', { hasText: 'Overdue' }).locator('.tile-value', { hasText: '0' }).waitFor();
+    await dragCard(page, 'Essay outline', 'graded');
+    await page.getByRole('button', { name: 'Record grade' }).waitFor(); // toast offers to record the grade
+    await page.goto(`${BASE}/#/`);
+    await page.getByRole('heading', { name: 'Today’s academic checklist' }).waitFor().catch(() => {});
+    const r = page.getByRole('region', { name: 'Upcoming assignments', exact: true });
+    await r.getByRole('radio', { name: /^Past due/ }).check({ force: true });
+    await r.getByText('Nothing past due. Nicely kept.').waitFor();
+    await r.getByRole('radio', { name: '7 days' }).check({ force: true });
+  });
+
+  await test('Quick add needs only a title and files it in the Assignment Inbox', async () => {
+    await page.goto(`${BASE}/#/assignments`);
+    await page.getByRole('heading', { level: 1, name: 'Assignment Tracker' }).waitFor();
+    await page.keyboard.press('Alt+KeyN');
+    await modal().getByRole('heading', { name: 'Quick add' }).waitFor();
+    await axe(page, 'Quick add');
+    await modal().getByRole('button', { name: 'Save', exact: true }).click();
+    await modal().getByText('Give it a title').waitFor();
+    await modal().getByLabel('What is it? (required)').fill('Ask about clinical hours');
+    await modal().getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByText('Saved “Ask about clinical hours” to your Assignment Inbox.').waitFor();
+    await setView(page, 'Inbox');
+    await page.locator('.asg-item', { hasText: 'Ask about clinical hours' }).waitFor();
+    await page.getByRole('button', { name: 'Quick add' }).click();
+    await modal().getByLabel('What is it? (required)').fill('ask about clinical hours');
+    await modal().getByRole('button', { name: 'Save', exact: true }).click();
+    await modal().getByText(/already in your inbox/).waitFor();
+    await modal().getByRole('button', { name: 'Cancel' }).click();
+  });
+
+  await test('pasted Canvas instructions: only what is written is suggested, and kept word for word', async () => {
+    await page.getByRole('button', { name: 'Quick add' }).click();
+    const text = `Week 6 Discussion: Ethics in Practice\nDue ${monthDay(9)} by 11:59pm   Points 25   Submitting a text entry box\nAvailable ${monthDay(2)} at 12am - ${monthDay(9)} at 11:59pm\nRespond to the prompt in 250 words.`;
+    await modal().getByLabel('Paste instructions (optional)').fill(text);
+    await modal().getByText('Found in your pasted text.').waitFor();
+    await modal().getByRole('button', { name: 'Use “Week 6 Discussion: Ethics in Practice” as the title' }).click();
+    await modal().getByLabel('Course').selectOption({ label: 'ENG 102 · Academic Writing (sample)' });
+    assert(await modal().getByRole('checkbox', { name: /^Due / }).isChecked(), 'due date not offered');
+    assert(await modal().getByRole('checkbox', { name: '25 points' }).isChecked(), 'points not offered');
+    await modal().getByRole('button', { name: 'Save and add details' }).click();
+    await sheet().getByRole('heading', { name: 'Week 6 Discussion: Ethics in Practice' }).waitFor();
+    assert((await sheet().getByLabel('Due date').inputValue()) === isoDay(9), 'wrong due date');
+    assert((await sheet().getByLabel('Due time').inputValue()) === '23:59', 'wrong due time');
+    assert((await sheet().getByLabel('Total points').inputValue()) === '25', 'points not saved');
+    assert((await sheet().getByRole('textbox', { name: 'Instructions' }).inputValue()) === text, 'instructions changed');
+    assert((await sheet().getByText('In your Assignment Inbox.').count()) === 0, 'filed item still in inbox');
+    assert((await sheet().getByLabel('Estimated time (minutes)').inputValue()) === '', 'an estimate was invented');
+  });
+
+  await test('detail panel: autosave, validation, steps from a template, progress and priority override', async () => {
+    await axe(page, 'Assignment panel');
+    await sheet().getByLabel('Weight (% of course grade)').fill('150');
+    await sheet().getByLabel('Weight (% of course grade)').blur();
+    await sheet().getByText('Use a percentage from 0 to 100.').waitFor();
+    await sheet().getByLabel('Weight (% of course grade)').fill('15');
+    await sheet().getByLabel('Estimated time (minutes)').fill('90');
+    await sheet().getByLabel('Your notes').fill('Use the case study from week 5.');
+    await sheet().getByLabel('Your notes').blur();
+    await sheet().getByText('All changes saved').waitFor();
+    await sheet().getByLabel('Add steps from a template').selectOption({ label: 'Research paper' });
+    await sheet().getByRole('button', { name: 'Add these steps' }).click();
+    await page.getByText('Added 10 steps from “Research paper”.').waitFor();
+    await sheet().getByLabel('Add steps from a template').selectOption({ label: 'Research paper' });
+    await sheet().getByRole('button', { name: 'Add these steps' }).click();
+    await page.getByText('Those steps are already here.').waitFor();
+    for (const s of ['Review instructions', 'Review grading rubric', 'Find sources', 'Create outline', 'Write introduction']) await sheet().getByRole('checkbox', { name: s, exact: true }).check();
+    await sheet().getByText('5 of 10 done').waitFor();
+    await sheet().getByRole('progressbar', { name: /^Progress on Week 6/ }).and(page.locator('[aria-valuenow="50"]')).waitFor();
+    await sheet().getByLabel('Deadline for Write conclusion').fill(isoDay(0));
+    await sheet().getByLabel('Priority', { exact: true }).selectOption('critical');
+    await sheet().getByText(/You set this to critical/).waitFor();
+    await sheet().getByRole('button', { name: 'Done', exact: true }).click();
+    await page.reload();
+    await page.getByRole('heading', { level: 1, name: 'Assignment Tracker' }).waitFor();
+    await setView(page, 'All');
+    const row = page.locator('.asg-item', { hasText: 'Week 6 Discussion: Ethics in Practice' });
+    await row.getByText('Critical priority (yours)').waitFor();
+    await row.getByText('5 of 10 steps').waitFor();
+    await row.getByRole('button', { name: 'Week 6 Discussion: Ethics in Practice' }).click();
+    assert((await sheet().getByLabel('Your notes').inputValue()) === 'Use the case study from week 5.', 'notes lost after refresh');
+    assert((await sheet().getByLabel('Weight (% of course grade)').inputValue()) === '15', 'weight lost after refresh');
+    await sheet().getByRole('button', { name: 'Done', exact: true }).click();
+  });
+
+  await test('the daily checklist on the dashboard shows steps due today and ticks them off', async () => {
+    await page.goto(`${BASE}/#/`);
+    const today = page.getByRole('region', { name: 'Due today', exact: true });
+    await today.getByRole('checkbox', { name: /Write conclusion/ }).check();
+    await page.goto(`${BASE}/#/assignments`);
+    await page.locator('.asg-item', { hasText: 'Week 6 Discussion' }).getByText('6 of 10 steps').waitFor();
+  });
+
+  await test('repeating assignments: generated once, never duplicated, deletions remembered', async () => {
+    await page.getByRole('button', { name: 'Repeating assignment' }).click();
+    await modal().getByRole('button', { name: 'Create repeating assignment' }).click();
+    await modal().getByText('Choose the course.').waitFor();
+    await modal().getByLabel('Course (required)').selectOption({ label: 'HSC 201 · Anatomy & Physiology I (sample)' });
+    await modal().getByLabel('Title (required)').fill('Clinical log');
+    await modal().getByLabel('Category').selectOption('clinical');
+    const wd = new Date(`${isoDay(2)}T12:00:00`).getDay();
+    await modal().getByLabel('Due day (required)').selectOption(String(wd));
+    await modal().getByLabel('Due time (required)').fill('20:00');
+    await modal().getByLabel('Starts (required)').fill(isoDay(1));
+    await modal().getByLabel('Ends (required)').fill(isoDay(29));
+    await modal().getByText('This schedule has 4 due dates.').waitFor();
+    await modal().getByRole('button', { name: 'Create repeating assignment' }).click();
+    await page.getByText('Repeating “Clinical log”: 4 added.').waitFor();
+    await sheet().getByRole('heading', { name: 'Clinical log 1' }).waitFor();
+    await sheet().getByRole('button', { name: 'Edit repeating schedule' }).click();
+    await modal().getByRole('button', { name: 'Save schedule' }).click();
+    await page.getByText('Saved. Nothing new needed adding.').waitFor();
+    // Delete occurrence 1; saving again must not bring it back.
+    await sheet().getByRole('button', { name: 'Delete' }).click();
+    await page.getByRole('dialog', { name: 'Delete this assignment?' }).getByText('This occurrence will not be created again.').waitFor();
+    await page.getByRole('dialog', { name: 'Delete this assignment?' }).getByRole('button', { name: 'Delete permanently' }).click();
+    await page.getByText('Deleted “Clinical log 1”.').waitFor();
+    await setView(page, 'All');
+    await page.getByRole('region', { name: 'Views and filters' }).getByRole('searchbox', { name: 'Search' }).fill('Clinical log');
+    await page.waitForTimeout(400);
+    assert((await page.locator('.asg-item').count()) === 3, `expected 3 clinical logs, got ${await page.locator('.asg-item').count()}`);
+    await page.locator('.asg-item', { hasText: 'Clinical log 2' }).getByRole('button', { name: 'Clinical log 2' }).click();
+    await sheet().getByRole('button', { name: 'Edit repeating schedule' }).click();
+    await modal().getByRole('button', { name: 'Save schedule' }).click();
+    await page.getByText('Saved. Nothing new needed adding.').waitFor();
+    await sheet().getByRole('button', { name: 'Done', exact: true }).click();
+    assert((await page.locator('.asg-item').count()) === 3, 'deleted occurrence came back');
+    await page.getByRole('region', { name: 'Views and filters' }).getByRole('button', { name: 'Clear filters' }).click();
+  });
+
+  await test('grades, submission and archive from the panel; archive can be undone', async () => {
+    const row = page.locator('.asg-item', { hasText: 'Discussion post: source evaluation' });
+    await row.getByRole('button', { name: 'Discussion post: source evaluation' }).click();
+    await sheet().getByRole('button', { name: 'Mark as submitted' }).click();
+    await sheet().getByText(/^Submitted /).waitFor();
+    await sheet().getByLabel('Points received').fill('18');
+    await sheet().getByRole('button', { name: 'Record grade' }).click();
+    await page.getByText('Grade recorded. The course grade is updated.').waitFor();
+    await sheet().getByText(/18 \/ 20/).waitFor();
+    assert((await sheet().getByLabel('Stage for Discussion post: source evaluation').inputValue()) === 'graded', 'not graded');
+    await sheet().getByRole('button', { name: 'Archive' }).click();
+    await page.getByText('Archived “Discussion post: source evaluation”.').waitFor();
+    await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+    await row.waitFor();
+  });
+
+  await test('course workspace and term cards show the same assignments; Open uses the side panel', async () => {
+    await page.goto(`${BASE}/#/courses/manage/terms`);
+    await page.getByRole('article', { name: 'Sample Term', exact: true }).getByText(/Assignments:.*open/).waitFor();
+    await page.getByRole('link', { name: 'See assignments for Sample Term' }).click();
+    await page.getByText(/1 filter on/).waitFor();
+    await page.getByRole('region', { name: 'Views and filters' }).getByRole('button', { name: 'Clear filters' }).click();
+    await page.goto(`${BASE}/#/courses`);
+    await page.getByRole('link', { name: /Open course ENG 102/ }).click();
+    await page.getByRole('navigation', { name: 'Course sections' }).getByRole('link', { name: 'Assignments', exact: true }).click();
+    const r = page.locator('li', { hasText: 'Essay draft' }).first();
+    await r.locator('.due-badge').waitFor();
+    await r.getByRole('button', { name: 'Open Essay draft' }).click();
+    await sheet().getByRole('heading', { name: 'Essay draft' }).waitFor();
+    assert((await sheet().getByText('Waiting on: Essay outline').count()) === 0, 'still waiting on a graded outline');
+    await sheet().getByText(/^Your target: /).waitFor();
+    await sheet().getByRole('button', { name: 'Close assignment details' }).click();
+  });
+
+  await test('no console errors during assignment work', async () => assert(errors.length === 0, errors.join('\n')));
+  await ctx.close();
+}
+for (const [name, viewport] of VIEWPORTS) {
+  const { ctx, page } = await freshContext(viewport);
+  await page.getByRole('button', { name: 'Explore with sample data' }).click();
+  await page.getByText('Suggested main focus').waitFor();
+  await test(`assignment views at ${name} ${viewport.width}px: no sideways scrolling`, async () => {
+    await page.goto(`${BASE}/#/assignments`);
+    await page.getByRole('heading', { level: 1, name: 'Assignment Tracker' }).waitFor();
+    if (viewport.width <= 700) {
+      // Filters fold away on small screens; the toggle brings them back.
+      assert(!(await page.getByLabel('Sort by').isVisible()), 'filters not folded on a phone');
+      await page.getByRole('button', { name: /^Filters & sort/ }).click();
+      await page.getByLabel('Sort by').waitFor();
+      await page.getByRole('button', { name: /^Filters & sort/ }).click();
+    }
+    for (const v of ['All', 'Calendar', 'Board', 'By course']) {
+      await setView(page, v);
+      await page.waitForTimeout(150);
+      await noHorizontalScroll(page, v);
+      if (name !== 'tablet') await page.screenshot({ path: path.join(SHOTS, `p4-${v.toLowerCase().replace(' ', '-')}-${name}.png`), fullPage: v !== 'Board' || name === 'phone' });
+    }
+    await setView(page, 'All');
+    await page.locator('.asg-title').first().click();
+    await page.locator('dialog.sheet').getByRole('heading', { level: 2 }).waitFor();
+    await page.waitForTimeout(300); // let the panel finish sliding in
+    await noHorizontalScroll(page, 'panel');
+    if (name === 'laptop' || name === 'phone') await page.screenshot({ path: path.join(SHOTS, `p4-panel-${name}.png`) });
   });
   await ctx.close();
 }

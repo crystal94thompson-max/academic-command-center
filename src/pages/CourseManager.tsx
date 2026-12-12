@@ -10,6 +10,7 @@ import { restoreRecord } from '../db/repository';
 import type { Course, Term } from '../db/schema';
 import { activeOnly } from '../hooks/useAcademicData';
 import { academicHistory, courseSummary, currentUnit, registeredCredits, termKeyDates, termOverlaps, timing, unitName } from '../lib/courses';
+import { addDays, isDone, isOverdue, startOfWeek } from '../lib/academics';
 import { usePreferences } from '../state/PreferencesContext';
 import { useToast } from '../state/Toast';
 
@@ -220,6 +221,30 @@ function CourseCard({ course }: { course: Course }) {
 
 /* ───────────────────────── Terms ───────────────────────── */
 
+/** Open work in this term, with a link to the Assignment Tracker filtered to it. */
+function TermAssignments({ termId, name }: { termId: string; name: string }) {
+  const { data, now } = useCourseUI();
+  const { prefs, update } = usePreferences();
+  const courseIds = new Set(data.courses.filter((c) => c.archived === 0 && c.termId === termId).map((c) => c.id));
+  const open = data.assignments.filter((a) => a.archived === 0 && a.courseId && courseIds.has(a.courseId) && !isDone(a));
+  if (!courseIds.size) return null;
+  const weekEnd = addDays(startOfWeek(now, prefs.weekStartsOn), 7);
+  const week = open.filter((a) => a.dueAt && new Date(a.dueAt) >= now && new Date(a.dueAt) < weekEnd).length;
+  const late = open.filter((a) => isOverdue(a, now)).length;
+  return (
+    <p className="small" style={{ marginTop: 4 }}>
+      <strong>Assignments:</strong> {open.length ? `${open.length} open · ${week} due this week${late ? ` · ${late} overdue` : ''}` : 'nothing open'}{' '}
+      <Link
+        to="/assignments"
+        aria-label={`See assignments for ${name}`}
+        onClick={() => update({ assignmentsUI: { ...prefs.assignmentsUI, view: 'all', filters: { ...prefs.assignmentsUI.filters, termId, courseId: null } } })}
+      >
+        See assignments
+      </Link>
+    </p>
+  );
+}
+
 function TermsSection() {
   const { data, now, open } = useCourseUI();
   const del = useConfirmDelete();
@@ -273,6 +298,7 @@ function TermsSection() {
               <strong>Registered:</strong> {credits.courses ? `${credits.credits} credits in ${credits.courses} course${credits.courses === 1 ? '' : 's'}` : 'No courses yet'}
               {credits.missing ? ` · ${credits.missing} course${credits.missing === 1 ? ' has' : 's have'} no credit value` : ''}
             </p>
+            <TermAssignments termId={t.id} name={t.name} />
             {ov.length > 0 && <p className="small muted">Overlaps with {ov.map((o) => o.name).join(', ')} — that is fine; both show on your schedule.</p>}
             {dates.length > 0 && (
               <ul className="key-dates small" aria-label={`Key dates for ${t.name}`}>

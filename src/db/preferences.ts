@@ -1,6 +1,6 @@
 import { db } from './database';
 import { nowISO } from './repository';
-import type { DashboardPrefs, UserPreferences, WidgetId } from './schema';
+import type { AssignmentsUIPrefs, DashboardPrefs, UserPreferences, WidgetId } from './schema';
 
 export const ALL_WIDGETS: WidgetId[] = ['priorities', 'schedule', 'assignments', 'overview', 'courses', 'quickActions', 'week', 'forecast', 'routines'];
 
@@ -64,6 +64,7 @@ export function defaultPreferences(): UserPreferences {
     focusSession: null,
     courseFocusId: null,
     hideCompleted: false,
+    assignmentsUI: defaultAssignmentsUI(),
   };
 }
 
@@ -80,7 +81,12 @@ export function normalizePreferences(stored: Partial<UserPreferences> | undefine
     planning: { ...d.planning, ...(stored.planning ?? {}) },
     dashboard: normalizeDashboard(stored.dashboard),
     focusSession: stored.focusSession ?? null,
+    assignmentsUI: { ...defaultAssignmentsUI(), ...(stored.assignmentsUI ?? {}), filters: { ...defaultAssignmentsUI().filters, ...(stored.assignmentsUI?.filters ?? {}) } },
   };
+}
+
+export function defaultAssignmentsUI(): AssignmentsUIPrefs {
+  return { view: 'all', sort: 'due', filters: { q: '', courseId: null, termId: null, kind: null, priority: null, status: null }, calendarMonth: null };
 }
 
 function normalizeDashboard(stored: Partial<DashboardPrefs> | undefined): DashboardPrefs {

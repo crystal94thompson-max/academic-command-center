@@ -1,10 +1,11 @@
-import { Focus, Menu, X } from 'lucide-react';
+import { Focus, Menu, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { MODULES } from '../../modules/registry';
 import { setFocusMode } from '../../db/actions';
 import { usePreferences } from '../../state/PreferencesContext';
 import { Button } from '../ui';
+import { useAssignmentPanel } from '../assignments/PanelProvider';
 
 function Brand() {
   return (
@@ -87,6 +88,7 @@ function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => void })
 export function AppShell({ children }: { children: ReactNode }) {
   const { prefs } = usePreferences();
   const [menuOpen, setMenuOpen] = useState(false);
+  const { capture } = useAssignmentPanel();
   const location = useLocation();
   const current = MODULES.find((m) => (m.path === '/' ? location.pathname === '/' : location.pathname.startsWith(m.path)));
   const firstRender = useRef(true);
@@ -122,6 +124,18 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const exitFocus = () => setFocusMode(false);
 
+  // Alt+N opens Quick add from anywhere (unless a dialog is already open).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyN' && !document.querySelector('dialog[open]')) {
+        e.preventDefault();
+        capture();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [capture]);
+
   // Escape leaves focus mode.
   useEffect(() => {
     if (!prefs.focusMode) return;
@@ -155,6 +169,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             {current?.label ?? 'Academic Command Center'}
           </span>
           <span className="topbar-spacer" />
+          <Button variant="primary" size="sm" className="quick-add-btn" onClick={() => capture()} aria-keyshortcuts="Alt+N">
+            <Plus size={16} aria-hidden />
+            Quick add
+          </Button>
           <Button
             variant={prefs.focusMode ? 'primary' : 'secondary'}
             size="sm"
