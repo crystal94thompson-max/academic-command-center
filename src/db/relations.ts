@@ -102,6 +102,14 @@ export const RELATIONS: Relation[] = [
 
   { child: 'routineRuns', field: 'routineId', parent: 'routineTemplates', onDelete: 'cascade' },
   { child: 'integrationConnections', field: 'schoolId', parent: 'schools', onDelete: 'nullify' },
+
+  // Phase 5
+  { child: 'calendarEvents', field: 'calendarId', parent: 'calendars', onDelete: 'nullify' },
+  { child: 'documents', field: 'eventId', parent: 'calendarEvents', onDelete: 'nullify' },
+  { child: 'clinicalRotations', field: 'courseId', parent: 'courses', onDelete: 'nullify' },
+  { child: 'clinicalRotations', field: 'termId', parent: 'terms', onDelete: 'nullify' },
+  { child: 'clinicalLogs', field: 'rotationId', parent: 'clinicalRotations', onDelete: 'cascade' },
+  poly('scheduleExceptions', 'clinicalRotations'),
 ];
 
 export function relationsForParent(parent: EntityTable): Relation[] {
@@ -125,4 +133,6 @@ export const IMPORTANT_TABLES: EntityTable[] = [
   'units',
   'gradingPolicies',
   'achievements',
+  'clinicalRotations',
+  'clinicalLogs',
 ];

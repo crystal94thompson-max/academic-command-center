@@ -344,7 +344,7 @@ export function groupAssignments(list: Assignment[], by: 'course' | 'term', cour
 
 /* ───────────────────────── Workload warnings ───────────────────────── */
 
-const MAJOR_KINDS: AssignmentKind[] = ['paper', 'essay', 'project', 'exam', 'skills_assessment'];
+export const MAJOR_KINDS: AssignmentKind[] = ['paper', 'essay', 'project', 'exam', 'skills_assessment'];
 
 /** “Major” means a big kind of work, a large share of the grade, or a long estimate — never a guess. */
 export function majorReason(a: Assignment, weight: number | null): string | null {

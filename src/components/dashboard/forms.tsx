@@ -720,7 +720,7 @@ function ScheduleStudyForm({ spec, onClose }: { spec: Extract<ModalSpec, { kind:
     if (!start || !mins) return [];
     const s = new Date(start);
     const e = new Date(s.getTime() + mins * 60000);
-    const plan = buildDay(s, { courses: model.courses, classSchedules: model.raw.classSchedules, personalSchedules: model.raw.personalSchedules, exceptions: model.raw.exceptions, events: model.raw.events, studySessions: model.raw.sessions, exams: model.raw.exams, assignments: [] }, prefs.planning);
+    const plan = buildDay(s, { courses: model.courses, classSchedules: model.raw.classSchedules, personalSchedules: model.raw.personalSchedules, exceptions: model.raw.exceptions, events: model.raw.events, studySessions: model.raw.sessions, exams: model.raw.exams, assignments: [], terms: model.raw.terms, rotations: model.raw.rotations }, prefs.planning);
     return plan.items.filter((i) => !i.cancelled && i.end && i.start < e && i.end > s);
   }, [v.date, v.time, v.minutes, model, prefs.planning]);
   const options = [

@@ -8,8 +8,9 @@ import { backupFileName, createBackup, eraseAllData, isEncryptedBackup, parseBac
 import { db, DB_SCHEMA_VERSION } from '../db/database';
 import { loadDemoData, removeDemoData } from '../db/demoData';
 import { setFocusMode } from '../db/actions';
-import type { Program, School, Term } from '../db/schema';
-import { DATA_TOOLS, LMS_PROVIDERS, STATUS_LABEL } from '../integrations/registry';
+import type { Program, ReminderKind, School, Term } from '../db/schema';
+import { CALENDAR_SYNC_PROVIDERS, calendarSyncEnabled, DATA_TOOLS, LMS_PROVIDERS, STATUS_LABEL } from '../integrations/registry';
+import { REMINDER_KIND_LABELS } from '../lib/reminders';
 import { formatDate } from '../lib/format';
 import { usePreferences } from '../state/PreferencesContext';
 import { useToast } from '../state/Toast';
@@ -32,7 +33,8 @@ export default function Settings() {
   useEffect(() => {
     const id = location.hash.replace('#', '');
     if (!id) return;
-    if (prefs.collapsed[id]) update({ collapsed: { [id]: false } });
+    // Open the section even if it starts closed by default.
+    if (prefs.collapsed[id] !== false) update({ collapsed: { [id]: false } });
     requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.hash]);
@@ -231,6 +233,15 @@ const OFFSETS = [
   { value: 120, label: '2 hours before' },
 ];
 
+const EVENT_OFFSETS = [
+  { value: 1440, label: '1 day before' },
+  { value: 120, label: '2 hours before' },
+  { value: 60, label: '1 hour before' },
+  { value: 30, label: '30 minutes before' },
+  { value: 15, label: '15 minutes before' },
+  { value: 5, label: '5 minutes before' },
+];
+
 function RemindersSection() {
   const { prefs, update } = usePreferences();
   const r = prefs.reminders;
@@ -240,7 +251,12 @@ function RemindersSection() {
   return (
     <Collapsible id="reminders" title="Reminders" defaultOpen={false}>
       <div className="stack-sm">
-        <Notice tone="sage">These defaults are saved now. Reminder notifications are not sent yet — they will use these settings once they are built.</Notice>
+        <Notice tone="sage">
+          <strong>In-app reminders work now.</strong> They appear in the bell at the top of every page while the app is open, and respect your quiet hours and daily limit.
+        </Notice>
+        <Notice tone="rose">
+          <strong>Phone, email and desktop notifications are not set up.</strong> They need a notification service (push or email) that this app does not have yet, so nothing reaches you while the app is closed.
+        </Notice>
         <Switch label="Reminders on" description="You can still see everything in the app when they are off." checked={r.enabled} onChange={(v) => update({ reminders: { ...r, enabled: v } })} />
         <div className="form-grid">
           <Field label="Most reminders in one day" htmlFor={maxId} hint="Anything over this is gathered into one summary.">
@@ -277,6 +293,40 @@ function RemindersSection() {
                   }
                 />
                 {o.label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Remind me before classes, clinicals, events and time blocks</legend>
+          <div className="checks">
+            {EVENT_OFFSETS.map((o) => (
+              <label key={o.value} className="check">
+                <input
+                  type="checkbox"
+                  checked={r.eventOffsets.includes(o.value)}
+                  onChange={(e) =>
+                    update({
+                      reminders: {
+                        ...r,
+                        eventOffsets: e.target.checked ? [...r.eventOffsets, o.value].sort((a, b) => b - a) : r.eventOffsets.filter((x) => x !== o.value),
+                      },
+                    })
+                  }
+                />
+                {o.label}
+              </label>
+            ))}
+          </div>
+          <p className="hint">Any event can have its own reminders instead; set them when you edit it.</p>
+        </fieldset>
+        <fieldset>
+          <legend>Show reminders for</legend>
+          <div className="checks">
+            {(Object.keys(REMINDER_KIND_LABELS) as ReminderKind[]).map((k) => (
+              <label key={k} className="check">
+                <input type="checkbox" checked={r.types[k] !== false} onChange={(e) => update({ reminders: { ...r, types: { ...r.types, [k]: e.target.checked } } })} />
+                {REMINDER_KIND_LABELS[k]}
               </label>
             ))}
           </div>
@@ -662,7 +712,7 @@ function IntegrationsSection() {
     <Collapsible id="integrations" title="Connections" defaultOpen={false}>
       <div className="stack-sm">
         <Notice tone="rose">
-          No outside service is connected. Learning platform syncing is planned; it will be switched on only after it is built and tested.
+          No outside service is connected. Learning platform and calendar syncing are planned; they will be switched on only after they are built, tested and signed in.
         </Notice>
         <h3>Learning platforms</h3>
         <ul className="list">
@@ -673,6 +723,21 @@ function IntegrationsSection() {
                 <span className="small muted" style={{ display: 'block' }}>{p.description}</span>
               </span>
               <Badge tone="neutral">{STATUS_LABEL[p.status]}</Badge>
+            </li>
+          ))}
+        </ul>
+        <h3 style={{ marginTop: 16 }} id="calendar-sync">Calendar sync</h3>
+        <p className="small">
+          Live sync with Google or Outlook is <strong>off</strong>. It needs a sign-in with the provider and an API connection that is not configured in this app, so nothing is read from or sent to those services. Until then, use .ics import and export in the Academic Calendar for a one-time copy.
+        </p>
+        <ul className="list">
+          {CALENDAR_SYNC_PROVIDERS.map((p) => (
+            <li key={p.id} className="list-row">
+              <span className="grow">
+                <strong>{p.name}</strong>
+                <span className="small muted" style={{ display: 'block' }}>{p.description} Requires: {p.needs}</span>
+              </span>
+              <Badge tone="neutral">{calendarSyncEnabled(p.id) ? 'Connected' : 'Not connected'}</Badge>
             </li>
           ))}
         </ul>

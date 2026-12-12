@@ -4,14 +4,15 @@ A calm, structured academic planner for a working college student — built for
 predictability, one-step-at-a-time focus, and accountability without shame.
 All data lives on your device (IndexedDB). Nothing is sent to a server.
 
-**Status: Phase 4 — Assignment & Deadline Management.** The foundation
+**Status: Phase 5 — Academic Calendar & Schedule Management.** The foundation
 (Phase 1), the working dashboard (Phase 2), full course management (Phase 3),
-and now the Assignment Tracker: list, calendar and Kanban views, step-by-step
-breakdowns, explained priorities, repeating assignments, Quick add with an
-Assignment Inbox, and a detail side panel that opens from anywhere. The
-Course Manager, Assignment Tracker, Grade Tracker and Academic Resources pages
-are working; the remaining module pages (Calendar, Weekly Schedule, Study
-Center, Exam Planner, Goals, Automation) are still read-only previews.
+the Assignment Tracker (Phase 4), and now the Academic Calendar and Weekly
+Schedule: seven calendar views, colour-coded calendars, drag-and-drop, repeating
+classes and events, time blocking with a scheduling assistant, a daily planner
+with focus mode, a guided weekly planning center, conflict detection, clinical
+rotations with logged hours, a semester timeline, .ics import/export and
+in-app reminders. The Study Center, Exam Planner, Goals and Automation pages
+are still read-only previews.
 
 ## Run it
 
@@ -210,6 +211,84 @@ so a change anywhere shows everywhere.
   assignments; each term card shows open, due-this-week and overdue counts
   with a link to the tracker filtered to that semester.
 
+## What Phase 5 adds — calendar and schedule
+
+**Academic Calendar** (`/calendar`)
+
+* Day, Week, Month, Semester (week-by-week table), Year (busyness heat map),
+  Agenda and Timeline views, with previous / next / Today, a date jump and
+  deep links (`#/calendar?view=day&date=2026-12-14`). The view, date, filters
+  and hidden calendars are remembered.
+* Thirteen built-in calendars (classes, deadlines, exams, clinicals, labs,
+  study, appointments, holidays, registration, personal, work, military,
+  milestones), each with a colour you can change, plus your own calendars.
+  Course work always uses its course colour. Search, course and "show done"
+  filters.
+* Click or drag on the grid to create; drag to move; drag the bottom edge to
+  resize; Alt + arrows (Alt + Shift + Up/Down to resize) from the keyboard.
+  Moves show Undo. Moving study time never touches a deadline; moving an
+  official deadline or exam always asks first; moving one class or shift
+  becomes a one-day change.
+* Events: all-day, overnight, repeating (daily, weekly on chosen days, every
+  other week, monthly, yearly; until a date or a number of times), with
+  "this occurrence / this and future / all" editing, cancel or restore one
+  occurrence, duplicate, attachments, reminders, and single-event .ics export.
+* Import .ics (preview, choose events, pick a calendar and course; importing
+  the same file again adds nothing) and export what is shown or a whole term.
+  Print the current view.
+
+**Weekly Schedule** (`/schedule`)
+
+* **Today** — focus mode (Now and Next), top 3 priorities, today's schedule,
+  time blocks (Done / Later / Skip), due today, the next three days, work
+  with no time scheduled ("Find time"), and what you finished. Unfinished
+  blocks can be moved to new free time; deadlines stay the same.
+* **This week** — scheduled vs free hours, workload, deadlines, exams,
+  clinicals and commitments, weekly goals, and a five-step guided planning
+  review on your chosen planning day.
+* **Classes & commitments** — class meeting patterns (instructor, days,
+  times, term dates, building/room, online link, format, materials, travel
+  and prep time); sessions are generated only within the dates and skip
+  breaks and holidays. Work, military and personal commitments; upcoming
+  one-day changes; planning preferences (study hours, block length, breaks,
+  daily maximum, overload threshold, exam prep).
+* **Clinicals** — rotations (facility, unit, specialty, instructor, shift
+  pattern, arrival time, required hours, travel, prep, documentation,
+  post-clinical work). Logged hours are stored separately from scheduled
+  hours. Text that looks like patient information (names, dates of birth,
+  room/bed or record numbers) is flagged and must be confirmed before saving.
+* **Conflicts & insights** — overlapping classes, conflicting commitments,
+  too little travel time, double-booked study, overloaded days, too little
+  exam prep and assignments with no work time, each with a suggestion and
+  never an automatic change. Analytics from your own records only: this week
+  vs last, this month vs last, study by course, busiest days, planned vs
+  actual, how many blocks were done as planned, and clinical hours.
+
+**Scheduling assistant** — suggests study blocks in free time before each
+deadline (respecting your study hours, block length, breaks, daily maximum
+and travel), which you accept, adjust or reject one at a time. It never
+overwrites or moves anything already scheduled. It is also available from the
+assignment panel ("Find time for this").
+
+**Reminders** — the bell in the top bar lists in-app reminders for classes,
+deadlines, exams, clinicals, study blocks, registration dates and weekly
+planning, with several per item, quiet hours, a daily limit, snooze and
+dismiss. **They work only while the app is open.** Phone, email and desktop
+notifications need a notification service this app does not have, and the
+app says so.
+
+**Calendar sync** — Google Calendar and Outlook have a defined adapter
+contract (`CalendarSyncAdapter`) and are shown as **Not connected** in
+Settings → Connections. Live sync stays off until OAuth sign-in and the
+provider API connection are built and configured; nothing is sent anywhere.
+
+**Integration** — one source of truth: assignments, exams, study sessions,
+class patterns, terms and learning items are read live, never copied into
+events, so nothing is duplicated. The dashboard schedule includes clinical
+shifts and links to the calendar and planner; the assignment panel shows
+planned vs actual study time and asks before an official due date changes;
+term forms gain an add/drop deadline.
+
 ## Architecture
 
 ```
@@ -248,7 +327,12 @@ version 3: gradingPolicies (one per course), units, learningItems (readings,
 seminars, lectures, materials), syllabusImports (fingerprint of each import,
 to avoid duplicates) and achievements; from schema version 4: recurrenceRules
 (repeating assignments, with the occurrences you deleted on purpose) and
-taskTemplates (your own step lists) — plus preferences and drafts. Version 4
+taskTemplates (your own step lists); from schema version 5: calendars (your
+own calendars), clinicalRotations, clinicalLogs (hours you completed) and
+weeklyPlans (goals and planning steps per week) — plus preferences and drafts.
+Version 5 also adds event repetition and per-occurrence changes, class format,
+building/room, travel and prep time, time-block types, reminder keys and the
+term add/drop deadline. Version 4
 also adds assignment fields (target date, time spent, priority override,
 weight, rubric, submission confirmation, prerequisites, inbox flag, and the
 occurrence key that stops a repeating assignment being generated twice).
@@ -277,15 +361,19 @@ calendar event, unit or reading.
 ### Schedule conflicts
 
 `lib/conflicts.ts` expands recurring patterns (weekly, every other week,
-monthly drill weekends, overnight shifts) and reports overlaps. It never
-changes a commitment — deciding is left to you.
+monthly drill weekends, overnight shifts) and reports overlaps. Phase 5's
+`lib/calendar.ts` turns every source (events, classes, clinicals,
+commitments, blocks, deadlines, exams, term dates) into calendar occurrences
+on the fly, and `lib/scheduling.ts` finds free time, suggests blocks and
+detects conflicts. None of them change a commitment — deciding is left to you.
 
 ### Integrations
 
 `integrations/registry.ts` defines the `LmsAdapter` contract for Brightspace,
-Canvas and Blackboard. **None are connected or functional yet**; the app says
-so in Settings → Connections. CSV, Excel, syllabus, and .ics import/export are
-listed as planned. JSON backup/restore is the only working data tool.
+Canvas and Blackboard, and `CalendarSyncAdapter` for Google Calendar and
+Outlook. **None are connected or functional yet**; the app says so in
+Settings → Connections. Working data tools: JSON backup/restore and .ics
+import/export (`lib/ics.ts`). CSV and Excel import are planned.
 
 ### Security & privacy
 
@@ -308,7 +396,18 @@ pick the new table up automatically.
 
 ## Tests
 
-* `npm test` — 106 unit tests. Phase 4: deadline bands and countdowns,
+* `npm test` — 138 unit tests. Phase 5: recurrence (weekly, every other
+  week, monthly, until/count), per-occurrence overrides, class sessions
+  within term dates skipping breaks and holidays, one-day exceptions, layout
+  of overlapping items, free-time windows with breaks and travel, study
+  suggestions that never overlap, conflict kinds (class overlap, travel,
+  double-booked, overloaded, exam prep, unscheduled work), clinical hours
+  (scheduled vs logged), patient-information detection, analytics, the
+  semester timeline, .ics parsing and writing (folding, time zones, RRULE,
+  EXDATE, RECURRENCE-ID), reminders (offsets, quiet hours, daily limit,
+  weekly planning), and database actions — this/future/all edits, moving
+  blocks without touching deadlines, import without duplicates, weekly
+  goals, and a schema v4 → v5 upgrade that keeps existing data. Phase 4: deadline bands and countdowns,
   target dates, smart priority (overdue floor, weight, tight workload,
   progress, prerequisites, overrides with reasons, unknowns stated),
   views/filters/sort/grouping, workload warnings, analytics, repeating dates,
@@ -331,7 +430,16 @@ pick the new table up automatically.
   zero, drop-lowest), priority scoring and overrides, day building with
   overnight shifts and exceptions, week summary, forecast, routine periods,
   focus timer, grade recording and routine pause/reschedule.
-* `npm run test:e2e` — 126 browser checks. Phase 4: every view with axe
+* `npm run test:e2e` — 142 browser checks. Phase 5: all seven calendar
+  views and navigation with axe scans, hiding a calendar (remembered after
+  reload), creating a weekly event and changing one occurrence only, deleting
+  a series, dragging a study block to a new time with the deadline unchanged,
+  moving a deadline asking first, the assignment panel's due-date
+  confirmation and Find time, a class schedule that skips a break, a clinical
+  rotation with logged hours and the patient-information guard, .ics import
+  twice without duplicates and export, honest reminder and sync wording,
+  weekly planning saved across reload, no console errors, and no sideways
+  scrolling of any calendar view or schedule tab at all four widths. Phase 4: every view with axe
   scans, filters and sort kept across views and refresh, dragging cards across
   the board (including columns that start off-screen) and the stage menu,
   dashboard sync after a move, Quick add (title only, Alt+N, duplicate
@@ -360,13 +468,30 @@ pick the new table up automatically.
   archive/undo, delete confirmation, sample data, backup → erase → restore,
   and focus mode.
 
+## Known limitations (Phase 5)
+
+* Reminders appear only in the app while it is open; nothing reaches a phone,
+  email or desktop.
+* Google Calendar and Outlook live sync are not connected (adapter contract
+  only). Use .ics files for a one-time copy.
+* .ics import supports the common repetition rules (daily, weekly on chosen
+  days, every other week, monthly, yearly, until, count, excluded dates and
+  changed occurrences). Rules the app cannot represent — such as "second
+  Tuesday of the month" or "every 3 weeks" — are approximated (for example as
+  the same date each month) and listed as a warning before you import.
+* Times are shown in this device's time zone; imported times with a named
+  zone are converted on import.
+* The patient-information check is a pattern check, not a guarantee: you are
+  asked to confirm, and it cannot catch everything.
+
 ## Roadmap
 
 * **Phase 2** ✓ Academic Dashboard.
 * **Phase 3** ✓ Course & semester management, Grade Tracker, Academic
   Resources, syllabus import.
 * **Phase 4** ✓ Assignment & deadline management.
-* **Next** — Weekly Schedule, Academic Calendar, Study Center and Exam Planner
-  pages; reminders/notifications; CSV/Excel and .ics import/export; OCR for
-  scanned syllabi; Goals, Automation Center, academic reset mode, LMS
+* **Phase 5** ✓ Academic calendar & schedule management.
+* **Next** — Study Center and Exam Planner pages; phone/email/desktop
+  notifications (needs a notification service); live Google/Outlook sync
+  (needs OAuth and API setup); CSV/Excel import; OCR for scanned syllabi; Goals, Automation Center, academic reset mode, LMS
   connectors (each only after it is built and tested).

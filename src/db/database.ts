@@ -68,6 +68,17 @@ export class AcademicDB extends Dexie {
       taskTemplates: `${COMMON}, kind`,
       assignments: `${COMMON}, courseId, categoryId, dueAt, status, unitId, inbox, recurrenceId, [recurrenceId+occurrenceKey]`,
     });
+    // v5 (Phase 5): calendars, clinical rotations and hours, weekly plans, .ics de-duplication,
+    // event attachments and worked-out reminders. Only new tables and indexes — nothing is rewritten.
+    this.version(5).stores({
+      calendars: `${COMMON}, name`,
+      clinicalRotations: `${COMMON}, courseId, termId`,
+      clinicalLogs: `${COMMON}, rotationId, date`,
+      weeklyPlans: `${COMMON}, weekKey`,
+      calendarEvents: `${COMMON}, startsAt, category, schoolId, termId, courseId, calendarId, icsKey`,
+      documents: `${COMMON}, kind, schoolId, termId, courseId, assignmentId, unitId, eventId`,
+      reminders: `${COMMON}, remindAt, status, [targetTable+targetId], targetId, key`,
+    });
   }
 }
 
@@ -75,4 +86,4 @@ export interface AcademicDB extends EntityTables {}
 
 export const db = new AcademicDB();
 
-export const DB_SCHEMA_VERSION = 4;
+export const DB_SCHEMA_VERSION = 5;

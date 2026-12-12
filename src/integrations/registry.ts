@@ -39,8 +39,8 @@ export const DATA_TOOLS: ProviderInfo[] = [
   { id: 'csv', name: 'CSV import', kind: 'import', status: 'planned', description: 'Bring in assignments or courses from a spreadsheet saved as CSV.' },
   { id: 'excel', name: 'Excel import', kind: 'import', status: 'planned', description: 'Bring in .xlsx files with a column-matching step.' },
   { id: 'syllabus', name: 'Syllabus upload', kind: 'import', status: 'planned', description: 'Attach a syllabus and pull out dates for you to review before saving.' },
-  { id: 'ics-import', name: 'Academic calendar import (.ics)', kind: 'import', status: 'planned', description: 'Add school dates like add/drop and holidays.' },
-  { id: 'ics-export', name: 'Calendar export (.ics)', kind: 'export', status: 'planned', description: 'Send deadlines and classes to Google, Apple or Outlook calendars.' },
+  { id: 'ics-import', name: 'Calendar import (.ics)', kind: 'import', status: 'available', description: 'Bring in school dates, holidays or another calendar from an .ics file, without duplicates. Academic Calendar › Import, export & print.' },
+  { id: 'ics-export', name: 'Calendar export (.ics)', kind: 'export', status: 'available', description: 'Save one event, the visible range or a whole term as an .ics file to open in Google, Apple or Outlook calendars. This is a one-time copy, not a live sync.' },
 ];
 
 export const STATUS_LABEL: Record<IntegrationStatus, string> = {
@@ -48,3 +48,30 @@ export const STATUS_LABEL: Record<IntegrationStatus, string> = {
   in_development: 'In development',
   available: 'Available',
 };
+
+/**
+ * Live calendar sync (Google Calendar, Microsoft Outlook). Only the contract
+ * exists: both need OAuth sign-in and an API project (client ID, redirect URL,
+ * consent screen) that this app does not have. Until a provider is
+ * implemented and configured, sync stays off and nothing is sent anywhere.
+ */
+export interface CalendarSyncAdapter {
+  id: 'google' | 'outlook';
+  /** Starts the provider's OAuth sign-in. */
+  connect(): Promise<void>;
+  /** Lists the user's calendars on the provider. */
+  listCalendars(): Promise<{ externalId: string; name: string }[]>;
+  /** Pulls changed events since the last sync token. */
+  pull(calendarExternalId: string, syncToken?: string): Promise<{ events: { externalId: string; title: string; startsAt: string; endsAt?: string; allDay: boolean }[]; nextSyncToken: string }>;
+  /** Pushes app events; records keep `source.externalId` so nothing is duplicated. */
+  push(calendarExternalId: string, events: { id: string; title: string; startsAt: string; endsAt?: string | null }[]): Promise<void>;
+  disconnect(): Promise<void>;
+}
+
+export const CALENDAR_SYNC_PROVIDERS: (ProviderInfo & { needs: string })[] = [
+  { id: 'google', name: 'Google Calendar', kind: 'import', status: 'planned', description: 'Two-way sync with Google Calendar.', needs: 'A Google Cloud project with the Calendar API enabled, an OAuth client ID and a sign-in.' },
+  { id: 'outlook', name: 'Microsoft Outlook', kind: 'import', status: 'planned', description: 'Two-way sync with Outlook / Microsoft 365 calendars.', needs: 'A Microsoft Entra app registration with Calendars.ReadWrite permission and a sign-in.' },
+];
+
+/** Live sync is enabled only when a provider is implemented and configured. */
+export const calendarSyncEnabled = (id: string) => CALENDAR_SYNC_PROVIDERS.find((p) => p.id === id)?.status === 'available';

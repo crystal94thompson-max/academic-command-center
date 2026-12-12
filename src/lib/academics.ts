@@ -15,6 +15,7 @@ import type {
   AssignmentSubtask,
   CalendarEvent,
   ClassSchedule,
+  ClinicalRotation,
   Course,
   Exam,
   Grade,
@@ -26,6 +27,7 @@ import type {
   LearningItem,
   Term,
 } from '../db/schema';
+import { eventOccurrences, noClassDates, patternOccurrences } from './calendar';
 import { expandRecurrence, findConflicts, type Conflict } from './conflicts';
 
 /* ───────────────────────── Dates ───────────────────────── */
@@ -397,6 +399,8 @@ export interface DayData {
   learningItems?: LearningItem[];
   /** Term key dates: registration, tuition, withdrawal, breaks (Phase 3). */
   terms?: Term[];
+  /** Clinical rotations (Phase 5). */
+  rotations?: ClinicalRotation[];
 }
 
 export interface DayPlan {
@@ -438,13 +442,18 @@ export function buildDay(day: Date, data: DayData, planning: PlanningPrefs, from
     return c ? `${c.code}${c.title ? ` · ${c.title}` : ''}` : 'Class';
   };
 
+  const holidays = noClassDates([], data.events);
   for (const r of recurring) {
+    const course = r.table === 'classSchedules' ? data.courses.find((c) => c.id === r.courseId) : undefined;
+    const skipsBreaks = r.table === 'classSchedules' && (r.rec as ClassSchedule).skipBreaks !== 0;
+    const noClass = skipsBreaks ? new Set([...noClassDates((data.terms ?? []).filter((t) => t.id === course?.termId), []), ...holidays]) : null;
     const ex = data.exceptions.filter((e) => e.targetTable === r.table && e.targetId === r.rec.id && e.archived === 0);
     const title = r.table === 'classSchedules' ? `${courseName(r.courseId)}${(r.rec as ClassSchedule).meetingType !== 'lecture' ? ` (${(r.rec as ClassSchedule).meetingType.replace('_', ' ')})` : ''}` : r.title;
     for (const occ of expandRecurrence(r.rec.recurrence, d0, d1)) {
       // An overnight shift from yesterday still shows; exceptions match the day it started.
       const occKey = dateKey(occ.start);
       const change = ex.find((e) => e.date === occKey && e.change !== 'added');
+      if (!change && noClass?.has(occKey)) continue; // break or school holiday
       const base = { kind: r.kind, title, fixed: r.fixed, courseId: r.courseId, source: { table: r.table, id: r.rec.id } };
       if (change?.change === 'cancelled') {
         items.push({ ...base, id: `${r.rec.id}@${occKey}`, start: occ.start, end: occ.end, cancelled: true, changed: change.note || 'Cancelled for this day' });
@@ -470,11 +479,23 @@ export function buildDay(day: Date, data: DayData, planning: PlanningPrefs, from
     }
   }
 
+  // Phase 5: repeating events, one-occurrence changes and multi-day all-day events.
   for (const ev of data.events) {
-    if (!onDay(ev.startsAt) && !(ev.allDay && ev.startsAt.slice(0, 10) === key)) continue;
+    if (ev.archived === 1) continue;
     const flexible = ['study', 'exercise', 'rest', 'personal'].includes(ev.category);
-    const kind: DayKind = (['class', 'clinical', 'work', 'military', 'study', 'exam', 'exercise', 'rest'] as DayKind[]).includes(ev.category as DayKind) ? (ev.category as DayKind) : 'event';
-    items.push({ id: ev.id, kind, title: ev.title, start: new Date(ev.startsAt), end: ev.endsAt ? new Date(ev.endsAt) : null, allDay: ev.allDay === 1, fixed: !flexible, courseId: ev.courseId, source: { table: 'calendarEvents', id: ev.id } });
+    const kind: DayKind = ev.category === 'lab' ? 'class' : (['class', 'clinical', 'work', 'military', 'study', 'exam', 'exercise', 'rest'] as DayKind[]).includes(ev.category as DayKind) ? (ev.category as DayKind) : 'event';
+    for (const o of eventOccurrences(ev, d0, d1)) {
+      if (o.cancelled) continue;
+      items.push({ id: ev.recurrence ? `${ev.id}@${o.date}` : ev.id, kind, title: o.title, start: ev.allDay === 1 ? d0 : o.start, end: ev.allDay === 1 ? null : o.end, allDay: ev.allDay === 1, fixed: !flexible, courseId: ev.courseId, changed: o.changed, source: { table: 'calendarEvents', id: ev.id } });
+    }
+  }
+
+  for (const r of data.rotations ?? []) {
+    if (r.archived === 1) continue;
+    for (const o of patternOccurrences({ table: 'clinicalRotations', id: r.id, recurrence: r.schedule }, data.exceptions, d0, d1)) {
+      if (o.cancelled) continue;
+      items.push({ id: `${r.id}@${o.date}`, kind: 'clinical', title: `${r.title} · ${r.facility}`, start: o.start, end: o.end, fixed: true, courseId: r.courseId, changed: o.changed, source: { table: 'clinicalRotations', id: r.id } });
+    }
   }
 
   for (const li of data.learningItems ?? []) {

@@ -121,6 +121,8 @@ export interface Term extends BaseRecord {
   registrationCloses?: ISODate | null;
   withdrawalDeadline?: ISODate | null;
   tuitionDeadline?: ISODate | null;
+  /** Phase 5: last day to add or drop a course. */
+  addDropDeadline?: ISODate | null;
   breaks?: TermBreak[];
   status: TermStatus;
   notes?: string;
@@ -468,7 +470,22 @@ export interface ClassSchedule extends BaseRecord {
   location?: string;
   meetingUrl?: string;
   notes?: string;
+  /* ── Phase 5 ── */
+  instructorId?: ID | null;
+  format?: ClassFormat;
+  building?: string;
+  room?: string;
+  /** What to bring, e.g. "Stethoscope, lab coat". */
+  materials?: string;
+  travelMinutes?: number | null;
+  prepMinutes?: number | null;
+  /** Minutes before each session for in-app reminders. */
+  reminderOffsets?: number[];
+  /** 0 = keep meeting on break days and holidays. Undefined/1 = skip them. */
+  skipBreaks?: Flag;
 }
+
+export type ClassFormat = 'in_person' | 'online_live' | 'hybrid' | 'asynchronous';
 
 export type CommitmentCategory =
   | 'work'
@@ -497,7 +514,7 @@ export interface PersonalSchedule extends BaseRecord {
  * weekend, swapped shift) without editing the recurring pattern itself.
  */
 export interface ScheduleException extends BaseRecord {
-  targetTable: 'classSchedules' | 'personalSchedules';
+  targetTable: 'classSchedules' | 'personalSchedules' | 'clinicalRotations';
   targetId: ID;
   date: ISODate;
   change: 'cancelled' | 'moved' | 'added';
@@ -512,7 +529,33 @@ export type EventCategory =
   | 'deadline'
   | 'study'
   | CommitmentCategory
-  | 'school_date'; // e.g. add/drop, holidays from an academic calendar
+  | 'school_date' // e.g. add/drop, holidays from an academic calendar
+  /* Phase 5 */
+  | 'lab'
+  | 'holiday'
+  | 'registration'
+  | 'milestone';
+
+/** Phase 5: how a calendar event repeats. Occurrences are worked out, never copied. */
+export interface EventRecurrence {
+  frequency: 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'yearly';
+  /** Weekly / every-other-week only. Empty = the start date's weekday. */
+  daysOfWeek?: Weekday[];
+  /** Last date an occurrence may start on (inclusive). */
+  until?: ISODate | null;
+  /** Stop after this many occurrences. */
+  count?: number | null;
+}
+
+/** A change to one occurrence of a repeating event, keyed by its original date. */
+export interface EventOverride {
+  cancelled?: boolean;
+  startsAt?: ISODateTime;
+  endsAt?: ISODateTime | null;
+  title?: string;
+  location?: string;
+  notes?: string;
+}
 
 /** Stand-alone calendar items (imports, one-off events, school calendar dates). */
 export interface CalendarEvent extends BaseRecord {
@@ -526,6 +569,21 @@ export interface CalendarEvent extends BaseRecord {
   courseId?: ID | null;
   location?: string;
   notes?: string;
+  /* ── Phase 5 ── */
+  /** A calendar you made yourself. Null = the built-in calendar for the category. */
+  calendarId?: ID | null;
+  recurrence?: EventRecurrence | null;
+  /** Changes to single occurrences, keyed by the occurrence's original date (YYYY-MM-DD). */
+  overrides?: Record<ISODate, EventOverride>;
+  /** 1 = cancelled but kept so you can see it. */
+  cancelled?: Flag;
+  meetingUrl?: string;
+  /** Minutes before the start for in-app reminders. */
+  reminderOffsets?: number[];
+  /** The time zone the event was entered in (times are stored as instants). */
+  timeZone?: string;
+  /** Identity of an imported .ics event (UID + RECURRENCE-ID), used to prevent duplicate imports. */
+  icsKey?: string | null;
 }
 
 export type StudySessionStatus = 'planned' | 'in_progress' | 'completed' | 'skipped';
@@ -539,6 +597,74 @@ export interface StudySession extends BaseRecord {
   actualMinutes?: number | null;
   method?: 'pomodoro' | 'body_double' | 'deep_work' | 'review' | 'practice_questions' | 'other';
   status: StudySessionStatus;
+  notes?: string;
+  /* ── Phase 5: study sessions double as time blocks ── */
+  blockType?: TimeBlockType;
+  reminderOffsets?: number[];
+  location?: string;
+  /** How many times the block was moved to a later time. */
+  rescheduledCount?: number;
+}
+
+export type TimeBlockType = 'study' | 'assignment' | 'exam_prep' | 'reading' | 'clinical_prep' | 'meal' | 'exercise' | 'break' | 'personal' | 'travel';
+
+/* ───────────────────────── Phase 5: calendars, clinicals, weekly plans ───────────────────────── */
+
+/** A calendar you made yourself, alongside the built-in ones. */
+export interface CustomCalendar extends BaseRecord {
+  name: string;
+  color: string;
+  description?: string;
+}
+
+/**
+ * A clinical rotation. Never store identifiable patient information here —
+ * no names, initials, dates of birth, room numbers or record numbers.
+ */
+export interface ClinicalRotation extends BaseRecord {
+  courseId?: ID | null;
+  termId?: ID | null;
+  title: string;
+  facility: string;
+  unit?: string;
+  specialty?: string;
+  clinicalInstructor?: string;
+  instructorContact?: string;
+  address?: string;
+  /** Shift pattern. Single-day changes use scheduleExceptions. */
+  schedule: Recurrence;
+  /** When you need to arrive, if earlier than the shift start. */
+  arrivalTime?: LocalTime | null;
+  requiredHours?: number | null;
+  travelMinutes?: number | null;
+  prepRequirements?: string;
+  documentation?: string;
+  postClinical?: string;
+  reminderOffsets?: number[];
+  notes?: string;
+}
+
+/** Hours you actually completed — kept separate from scheduled hours. */
+export interface ClinicalLog extends BaseRecord {
+  rotationId: ID;
+  date: ISODate;
+  hours: number;
+  /** Reflection about the day. No patient information. */
+  note?: string;
+}
+
+export interface WeeklyGoal {
+  id: ID;
+  text: string;
+  done: boolean;
+}
+/** One week's plan, keyed by the date the week starts. */
+export interface WeeklyPlan extends BaseRecord {
+  weekKey: ISODate;
+  goals: WeeklyGoal[];
+  /** Guided planning steps you ticked off. */
+  completedSteps: string[];
+  completedAt?: ISODateTime | null;
   notes?: string;
 }
 
@@ -566,6 +692,8 @@ export interface AcademicDocument extends BaseRecord {
   courseId?: ID | null;
   unitId?: ID | null;
   assignmentId?: ID | null;
+  /** Phase 5: attached to a calendar event. */
+  eventId?: ID | null;
   fileName?: string;
   mimeType?: string;
   sizeBytes?: number;
@@ -607,6 +735,8 @@ export interface Reminder extends BaseRecord {
   remindAt: ISODateTime;
   status: 'scheduled' | 'shown' | 'dismissed' | 'snoozed';
   snoozedUntil?: ISODateTime | null;
+  /** Phase 5: identity of a worked-out reminder (e.g. "calendarEvents:id@2027-01-12:15"). */
+  key?: string | null;
 }
 
 export interface RoutineStep {
@@ -684,6 +814,10 @@ export interface UserPreferences {
     /** Minutes before a deadline, e.g. [2880, 1440]. */
     defaultOffsets: number[];
     groupIntoDigest: boolean;
+    /** Phase 5: which kinds of in-app reminders appear. */
+    types: Record<ReminderKind, boolean>;
+    /** Minutes before classes, clinicals, events and study blocks without their own choice. */
+    eventOffsets: number[];
   };
   /** Collapsed state of collapsible sections, keyed by section id. */
   collapsed: Record<string, boolean>;
@@ -702,7 +836,27 @@ export interface UserPreferences {
   hideCompleted: boolean;
   /** Assignment Management Center: last view, filters and sort (kept when you switch views). */
   assignmentsUI: AssignmentsUIPrefs;
+  /** Phase 5: Academic Calendar view, date and visible calendars. */
+  calendarUI: CalendarUIPrefs;
 }
+
+export type CalendarView = 'day' | 'week' | 'month' | 'semester' | 'year' | 'agenda' | 'timeline';
+export interface CalendarUIPrefs {
+  view: CalendarView;
+  /** Date being looked at. Null = today. */
+  anchor: ISODate | null;
+  /** Calendar keys that are switched off ("class", "deadline", "custom:<id>"…). */
+  hidden: string[];
+  /** Your colour choices for built-in calendars. */
+  colors: Record<string, string>;
+  courseId: ID | null;
+  termId: ID | null;
+  q: string;
+  /** Show finished assignments and completed blocks. */
+  showDone: boolean;
+}
+
+export type ReminderKind = 'classes' | 'deadlines' | 'exams' | 'clinicals' | 'study' | 'registration' | 'weeklyPlanning' | 'events';
 
 export type AssignmentView = 'all' | 'today' | 'week' | 'upcoming' | 'overdue' | 'completed' | 'inbox' | 'course' | 'term' | 'calendar' | 'board';
 export type AssignmentSort = 'due' | 'priority' | 'course' | 'title' | 'added';
@@ -753,6 +907,22 @@ export interface PlanningPrefs {
   dayEnd: LocalTime;
   /** Breaks shorter than this are not counted as study time. */
   minBlockMinutes: number;
+  /* ── Phase 5 ── */
+  /** Longest single study block the assistant suggests. */
+  maxBlockMinutes: number;
+  /** Gap kept free around suggested blocks. */
+  breakMinutes: number;
+  /** Most study the assistant schedules in one day. */
+  maxDailyStudyMinutes: number;
+  /** Scheduled hours in a day above which the day is flagged as overloaded. */
+  overloadHours: number;
+  /** Prep you want before an exam, and how many days ahead it counts. */
+  examPrepMinutes: number;
+  examPrepDays: number;
+  /** Preferred day for weekly planning (0 = Sunday). */
+  planningDay: Weekday;
+  /** Daily planner focus mode: only the current and next activity. */
+  plannerFocus: boolean;
 }
 
 export interface FocusSession {
@@ -797,6 +967,10 @@ export interface TableRecordMap {
   routineTemplates: RoutineTemplate;
   routineRuns: RoutineRun;
   integrationConnections: IntegrationConnection;
+  calendars: CustomCalendar;
+  clinicalRotations: ClinicalRotation;
+  clinicalLogs: ClinicalLog;
+  weeklyPlans: WeeklyPlan;
 }
 
 export type EntityTable = keyof TableRecordMap;
@@ -830,6 +1004,10 @@ export const ENTITY_TABLES: EntityTable[] = [
   'routineTemplates',
   'routineRuns',
   'integrationConnections',
+  'calendars',
+  'clinicalRotations',
+  'clinicalLogs',
+  'weeklyPlans',
 ];
 
 /** Human labels used in confirmations and summaries. */
@@ -862,4 +1040,8 @@ export const TABLE_LABELS: Record<EntityTable, { one: string; many: string }> = 
   routineTemplates: { one: 'routine', many: 'routines' },
   routineRuns: { one: 'routine check-in', many: 'routine check-ins' },
   integrationConnections: { one: 'integration', many: 'integrations' },
+  calendars: { one: 'calendar', many: 'calendars' },
+  clinicalRotations: { one: 'clinical rotation', many: 'clinical rotations' },
+  clinicalLogs: { one: 'clinical hours entry', many: 'clinical hours entries' },
+  weeklyPlans: { one: 'weekly plan', many: 'weekly plans' },
 };

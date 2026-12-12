@@ -257,6 +257,7 @@ function TermForm({ id, schoolId, onClose }: { id?: ID; schoolId?: ID; onClose: 
     registrationCloses: str(t?.registrationCloses),
     tuitionDeadline: str(t?.tuitionDeadline),
     withdrawalDeadline: str(t?.withdrawalDeadline),
+    addDropDeadline: str(t?.addDropDeadline),
     status: str(t?.status ?? 'current'),
     notes: str(t?.notes),
     breaks: (t?.breaks ?? []) as TermBreak[],
@@ -297,8 +298,9 @@ function TermForm({ id, schoolId, onClose }: { id?: ID; schoolId?: ID; onClose: 
           <TextInput label="Registration closes" type="date" value={v.registrationCloses} onChange={set('registrationCloses')} />
           <TextInput label="Tuition due" type="date" value={v.tuitionDeadline} onChange={set('tuitionDeadline')} />
           <TextInput label="Last day to withdraw" type="date" value={v.withdrawalDeadline} onChange={set('withdrawalDeadline')} />
+          <TextInput label="Add/drop deadline" type="date" value={v.addDropDeadline} onChange={set('addDropDeadline')} />
         </div>
-        <p className="small muted">These show on your dashboard schedule on the day.</p>
+        <p className="small muted">These show on your dashboard schedule and the Academic Calendar on the day.</p>
       </fieldset>
       <fieldset className="fieldset">
         <legend>Breaks</legend>

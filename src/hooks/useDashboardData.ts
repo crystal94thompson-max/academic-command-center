@@ -7,6 +7,7 @@ import type {
   Assignment,
   AssignmentSubtask,
   CalendarEvent,
+  ClinicalRotation,
   ClassSchedule,
   CourseUnit,
   GradingPolicy,
@@ -64,6 +65,7 @@ export interface Raw {
   units: CourseUnit[];
   items: LearningItem[];
   policies: GradingPolicy[];
+  rotations: ClinicalRotation[];
 }
 
 const active = <T,>(t: string) => db.table(t).where('archived').equals(0).toArray() as Promise<T[]>;
@@ -71,7 +73,7 @@ const active = <T,>(t: string) => db.table(t).where('archived').equals(0).toArra
 /** All active records the dashboard reads. Re-runs whenever any of them change. */
 export function useRaw(): Raw | undefined {
   return useLiveQuery(async () => {
-    const [schools, terms, instructors, courses, categories, assignments, steps, exams, grades, classSchedules, personalSchedules, exceptions, events, sessions, goals, routines, runs, units, items, policies] = await Promise.all([
+    const [schools, terms, instructors, courses, categories, assignments, steps, exams, grades, classSchedules, personalSchedules, exceptions, events, sessions, goals, routines, runs, units, items, policies, rotations] = await Promise.all([
       active<School>('schools'),
       active<Term>('terms'),
       active<Instructor>('instructors'),
@@ -92,8 +94,9 @@ export function useRaw(): Raw | undefined {
       active<CourseUnit>('units'),
       active<LearningItem>('learningItems'),
       active<GradingPolicy>('gradingPolicies'),
+      active<ClinicalRotation>('clinicalRotations'),
     ]);
-    return { schools, terms, instructors, courses, categories, assignments, steps, exams, grades, classSchedules, personalSchedules, exceptions, events, sessions, goals, routines, runs, units, items, policies };
+    return { schools, terms, instructors, courses, categories, assignments, steps, exams, grades, classSchedules, personalSchedules, exceptions, events, sessions, goals, routines, runs, units, items, policies, rotations };
   }, []);
 }
 
@@ -146,6 +149,7 @@ export function buildModel(raw: Raw, prefs: UserPreferences, now: Date) {
     assignments,
     learningItems: raw.items.filter((i) => ids.has(i.courseId)),
     terms: raw.terms.filter((t) => !f.termId || t.id === f.termId).filter((t) => !f.schoolId || t.schoolId === f.schoolId),
+    rotations: raw.rotations.filter((r) => !r.courseId || ids.has(r.courseId)),
   };
   const planning = prefs.planning;
   const todayPlan = buildDay(now, dayData, planning, now);

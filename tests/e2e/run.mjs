@@ -1,5 +1,5 @@
 /**
- * End-to-end checks for Phases 1–4: navigation, responsiveness, accessibility
+ * End-to-end checks for Phases 1–5: navigation, responsiveness, accessibility
  * (axe-core, WCAG 2.1 AA), keyboard use and data persistence.
  *
  * Usage: npm run build && npm run preview (in another terminal) && npm run test:e2e
@@ -1256,6 +1256,265 @@ for (const [name, viewport] of VIEWPORTS) {
     await page.waitForTimeout(300); // let the panel finish sliding in
     await noHorizontalScroll(page, 'panel');
     if (name === 'laptop' || name === 'phone') await page.screenshot({ path: path.join(SHOTS, `p4-panel-${name}.png`) });
+  });
+  await ctx.close();
+}
+
+console.log('\nPhase 5 · Calendar & schedule');
+async function pickOption(locator, text) {
+  const value = await locator.evaluate((el, t) => [...el.options].find((o) => o.textContent.includes(t))?.value, text);
+  assert(value != null, `no option containing ${text}`);
+  await locator.selectOption(value);
+}
+async function calView(page, name) {
+  await page.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name, exact: true }).click();
+}
+/** Reads one record table straight from IndexedDB, to prove what was (and was not) changed. */
+async function readTable(page, table) {
+  return page.evaluate(
+    (t) =>
+      new Promise((resolve, reject) => {
+        const req = indexedDB.open('academic-command-center');
+        req.onsuccess = () => {
+          const tx = req.result.transaction(t, 'readonly');
+          const all = tx.objectStore(t).getAll();
+          all.onsuccess = () => {
+            resolve(all.result);
+            req.result.close();
+          };
+          all.onerror = () => reject(all.error);
+        };
+        req.onerror = () => reject(req.error);
+      }),
+    table,
+  );
+}
+{
+  const { ctx, page, errors } = await freshContext();
+  await page.getByRole('button', { name: 'Explore with sample data' }).click();
+  await page.getByText('Suggested main focus').waitFor();
+  const modal = () => page.locator('dialog.modal[open]');
+
+  await test('calendar: every view renders, and previous / next / Today navigate', async () => {
+    await page.goto(`${BASE}/#/calendar?view=week&date=${isoDay(0)}`);
+    await page.getByRole('heading', { level: 1, name: 'Academic Calendar' }).waitFor();
+    for (const v of ['Day', 'Week', 'Month', 'Semester', 'Year', 'Agenda', 'Timeline']) {
+      await calView(page, v);
+      await page.waitForTimeout(100);
+      assert((await page.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name: v, exact: true }).getAttribute('aria-pressed')) === 'true', `${v} not selected`);
+    }
+    await calView(page, 'Month');
+    const label = await page.locator('.cal-label').innerText();
+    await page.getByRole('button', { name: /^Next/ }).click();
+    const next = await page.locator('.cal-label').innerText();
+    assert(next !== label, 'next did not move');
+    await page.getByRole('button', { name: 'Today', exact: true }).click();
+    assert((await page.locator('.cal-label').innerText()) === label, 'Today did not come back');
+    await axe(page, 'Calendar month view');
+    await calView(page, 'Agenda');
+    await axe(page, 'Calendar agenda view');
+    await calView(page, 'Week');
+  });
+
+  await test('calendar: hiding a calendar hides its items, and the choice is kept', async () => {
+    await calView(page, 'Agenda');
+    await page.locator('.agenda-item', { hasText: 'Work shift (sample)' }).first().waitFor();
+    await page.getByRole('checkbox', { name: 'Work', exact: true }).uncheck();
+    await page.waitForTimeout(150);
+    assert((await page.locator('.agenda-item', { hasText: 'Work shift (sample)' }).count()) === 0, 'work shifts still shown');
+    await page.reload();
+    await page.getByRole('heading', { level: 1, name: 'Academic Calendar' }).waitFor();
+    assert(!(await page.getByRole('checkbox', { name: 'Work', exact: true }).isChecked()), 'hidden calendar not remembered');
+    await page.getByRole('checkbox', { name: 'Work', exact: true }).check();
+  });
+
+  await test('repeating event: create weekly, change one occurrence only, then delete the series', async () => {
+    await calView(page, 'Agenda');
+    await page.getByRole('button', { name: 'New event' }).first().click();
+    await modal().getByLabel('Title').fill('Study group (e2e)');
+    await modal().getByLabel(/^Date/).fill(isoDay(1));
+    await modal().locator('input[type=time]').nth(0).fill('10:00');
+    await modal().locator('input[type=time]').nth(1).fill('11:00');
+    await pickOption(modal().getByLabel('Repeats'), 'Every week');
+    await modal().getByRole('button', { name: 'Save' }).click();
+    await modal().waitFor({ state: 'detached' }).catch(() => {});
+    await page.waitForTimeout(200);
+    const items = page.locator('.agenda-item', { hasText: 'Study group (e2e)' });
+    assert((await items.count()) >= 2, `expected weekly occurrences, got ${await items.count()}`);
+    await items.first().click();
+    await modal().getByRole('heading', { name: 'Edit repeating event' }).waitFor();
+    await modal().getByLabel('Title').fill('Study group moved (e2e)');
+    await modal().getByRole('button', { name: 'Save' }).click();
+    await page.getByLabel('This occurrence only').check();
+    await page.getByRole('button', { name: 'Apply' }).click();
+    await page.waitForTimeout(300);
+    assert((await page.locator('.agenda-item', { hasText: 'Study group moved (e2e)' }).count()) === 1, 'the one occurrence did not change');
+    assert((await page.locator('.agenda-item', { hasText: /Study group \(e2e\)/ }).count()) >= 1, 'the rest of the series changed too');
+    // Persists across a reload.
+    await page.reload();
+    await page.locator('.agenda-item', { hasText: 'Study group moved (e2e)' }).waitFor();
+    await page.locator('.agenda-item', { hasText: /Study group \(e2e\)/ }).first().click();
+    await modal().getByRole('button', { name: 'Delete' }).click();
+    await page.getByRole('button', { name: 'Delete series' }).click();
+    await page.waitForTimeout(300);
+    assert((await page.locator('.agenda-item', { hasText: /Study group/ }).count()) === 0, 'series not deleted');
+  });
+
+  await test('dragging a study block moves it and never changes the assignment deadline', async () => {
+    const before = (await readTable(page, 'assignments')).find((a) => a.title === 'Discussion post: source evaluation');
+    await page.goto(`${BASE}/#/calendar?view=day&date=${isoDay(0)}`);
+    const ev = page.locator('.tg-event', { hasText: 'Draft the discussion post' }).locator('.tg-event-btn');
+    // Put the block at the top of the grid, clear of the toast at the bottom of the screen.
+    await ev.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    const b = await ev.boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + 40, { steps: 4 });
+    await page.mouse.move(b.x + b.width / 2, b.y + 8 + 96, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForTimeout(500);
+    const block = (await readTable(page, 'studySessions')).find((x) => x.title === 'Draft the discussion post');
+    const h = new Date(block.plannedStart).getHours() + new Date(block.plannedStart).getMinutes() / 60;
+    assert(Math.abs(h - 16.5) < 0.01, `block starts at ${h}, expected 16.5`);
+    const after = (await readTable(page, 'assignments')).find((a) => a.id === before.id);
+    assert(after.dueAt === before.dueAt, 'deadline changed');
+  });
+
+  await test('moving an official deadline asks first, and cancelling leaves it alone', async () => {
+    const before = (await readTable(page, 'assignments')).find((a) => a.title === 'Essay outline');
+    await page.goto(`${BASE}/#/calendar?view=month&date=${isoDay(0)}`);
+    const chip = page.locator('.month-items .occ-chip', { hasText: 'Essay outline' }).first();
+    await chip.focus();
+    await page.keyboard.press('Alt+ArrowRight');
+    await page.getByRole('button', { name: 'Change official deadline' }).waitFor();
+    await page.getByRole('button', { name: 'Leave it as it is' }).click();
+    await page.waitForTimeout(200);
+    const after = (await readTable(page, 'assignments')).find((a) => a.id === before.id);
+    assert(after.dueAt === before.dueAt, 'deadline changed without confirmation');
+  });
+
+  await test('assignment panel: changing a set due date needs confirmation', async () => {
+    await page.goto(`${BASE}/#/assignments`);
+    await page.locator('.asg-title', { hasText: 'Essay outline' }).first().click();
+    const sheet = page.locator('dialog.sheet');
+    await sheet.getByLabel('Due date').fill(isoDay(9));
+    await sheet.getByLabel('Due date').blur();
+    await page.getByRole('heading', { name: 'Change the official due date?' }).waitFor();
+    await page.getByRole('button', { name: 'Keep the current date' }).click();
+    await page.waitForTimeout(200);
+    assert((await sheet.getByLabel('Due date').inputValue()) === isoDay(5), 'field did not revert');
+    await sheet.getByRole('button', { name: 'Find time for this' }).click();
+    await page.getByRole('heading', { name: /^Find time for Essay outline/ }).waitFor();
+    await page.locator('dialog.modal[open]').getByRole('button', { name: 'Close' }).last().click();
+    await sheet.getByRole('button', { name: 'Close assignment details' }).click();
+  });
+
+  await test('class schedule: sessions are generated within the term and skip breaks', async () => {
+    await page.goto(`${BASE}/#/schedule?tab=recurring`);
+    await page.getByRole('heading', { level: 1, name: 'Weekly Schedule' }).waitFor();
+    await page.getByRole('button', { name: 'Add class schedule' }).click();
+    await pickOption(modal().getByLabel('Course'), 'ENG 102');
+    await modal().getByLabel('Tuesday').check();
+    await modal().getByLabel(/^Starts/).fill('13:00');
+    await modal().getByLabel(/^Ends/).fill('14:15');
+    await modal().getByRole('button', { name: /^Use .*dates/ }).click();
+    const preview = await modal().getByRole('status').innerText();
+    assert(/skipping 1 on breaks/.test(preview), `preview: ${preview}`);
+    await modal().getByRole('button', { name: 'Save' }).click();
+    await page.locator('.list-row', { hasText: 'ENG 102' }).getByText(/sessions \(1 skipped for breaks\/holidays\)/).waitFor();
+  });
+
+  await test('clinicals: rotation, logged hours kept apart from scheduled hours, patient-info guard', async () => {
+    await page.goto(`${BASE}/#/schedule?tab=clinicals`);
+    await page.getByRole('button', { name: 'Add clinical rotation' }).click();
+    await modal().getByLabel('Rotation name').fill('Med-surg rotation (e2e)');
+    await modal().getByLabel('Facility').fill('Sample teaching hospital');
+    await modal().getByLabel('Monday').check();
+    await modal().getByLabel('Shift starts').fill('07:00');
+    await modal().getByLabel('Shift ends').fill('15:00');
+    await modal().getByLabel('First shift').fill(isoDay(-14));
+    await modal().getByLabel('Last shift').fill(isoDay(42));
+    await modal().getByLabel('Required hours').fill('90');
+    await modal().getByRole('button', { name: 'Save' }).click();
+    const card = page.locator('section.card', { hasText: 'Med-surg rotation (e2e)' });
+    await card.getByText('0 of 90 required hours logged').waitFor();
+    await card.getByRole('button', { name: 'Log hours' }).click();
+    await modal().getByLabel('Hours completed').fill('8');
+    await modal().getByLabel('Reflection (optional)').fill('Patient John Smith in room 12, DOB 01/02/1960');
+    await modal().getByRole('button', { name: 'Log hours' }).click();
+    await modal().getByText(/patient/i).first().waitFor();
+    assert(await modal().isVisible(), 'saved text that looks like patient information without asking');
+    await modal().getByLabel('Reflection (optional)').fill('Practised medication passes with my preceptor.');
+    await modal().getByRole('button', { name: 'Log hours' }).click();
+    await card.getByText('8 of 90 required hours logged').waitFor();
+    const scheduled = await card.locator('dt', { hasText: 'Scheduled in total' }).locator('xpath=following-sibling::dd').innerText();
+    assert(scheduled !== '8 h', 'scheduled hours were replaced by logged hours');
+  });
+
+  await test('.ics import adds events once, and exporting downloads a calendar file', async () => {
+    const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//e2e//EN', 'BEGIN:VEVENT', 'UID:e2e-1@example.edu', `DTSTART;VALUE=DATE:${isoDay(20).replaceAll('-', '')}`, 'SUMMARY:Reading day (e2e)', 'END:VEVENT', 'BEGIN:VEVENT', 'UID:e2e-2@example.edu', `DTSTART:${isoDay(21).replaceAll('-', '')}T150000`, `DTEND:${isoDay(21).replaceAll('-', '')}T160000`, 'SUMMARY:Advising appointment (e2e)', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    const file = { name: 'school.ics', mimeType: 'text/calendar', buffer: Buffer.from(ics) };
+    await page.goto(`${BASE}/#/calendar?view=agenda&date=${isoDay(19)}`);
+    await page.locator('summary', { hasText: 'Import, export & print' }).click();
+    await page.getByRole('button', { name: 'Import .ics file' }).click();
+    await modal().getByLabel('Calendar file (.ics)').setInputFiles(file);
+    await modal().getByText('2 events found').waitFor();
+    await modal().getByRole('button', { name: 'Import 2 events' }).click();
+    await page.locator('.agenda-item', { hasText: 'Advising appointment (e2e)' }).waitFor();
+    await page.getByRole('button', { name: 'Import .ics file' }).click();
+    await modal().getByLabel('Calendar file (.ics)').setInputFiles(file);
+    await modal().getByText('2 already on your calendar and will be skipped.').waitFor();
+    await modal().getByRole('button', { name: 'Cancel' }).click();
+    assert((await page.locator('.agenda-item', { hasText: 'Advising appointment (e2e)' }).count()) === 1, 'duplicate created');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export what is shown (.ics)' }).click()]);
+    const body = readFileSync(await dl.path(), 'utf8');
+    assert(body.startsWith('BEGIN:VCALENDAR') && body.includes('Advising appointment (e2e)'), 'export content wrong');
+  });
+
+  await test('reminders and sync are honest: in-app only, Google/Outlook not connected', async () => {
+    await page.getByRole('button', { name: /^Reminders/ }).click();
+    await modal().getByText(/In-app reminders only/).waitFor();
+    await modal().getByRole('button', { name: 'Close' }).click();
+    await page.goto(`${BASE}/#/settings#integrations`);
+    await page.getByText('Phone, email and desktop notifications are not set up.').waitFor({ state: 'attached' });
+    await page.locator('.list-row', { hasText: 'Google Calendar' }).getByText('Not connected').waitFor();
+  });
+
+  await test('weekly planning: goals and steps are saved', async () => {
+    await page.goto(`${BASE}/#/schedule?tab=week`);
+    await page.getByPlaceholder(/e\.g\./).first().fill('Finish the essay outline');
+    await page.getByRole('button', { name: 'Add goal' }).click();
+    await page.getByRole('checkbox', { name: 'Finish the essay outline' }).waitFor();
+    await page.getByRole('button', { name: 'Mark step done' }).first().click();
+    await page.getByText('1 of 5 steps').waitFor();
+    await page.reload();
+    await page.getByText('1 of 5 steps').waitFor();
+    await axe(page, 'Weekly planning');
+  });
+
+  await test('no console errors during calendar and schedule work', async () => assert(errors.length === 0, errors.join('\n')));
+  await ctx.close();
+}
+for (const [name, viewport] of VIEWPORTS) {
+  const { ctx, page } = await freshContext(viewport);
+  await page.getByRole('button', { name: 'Explore with sample data' }).click();
+  await page.getByText('Suggested main focus').waitFor();
+  await test(`calendar and schedule at ${name} ${viewport.width}px: no sideways scrolling`, async () => {
+    await page.goto(`${BASE}/#/calendar`);
+    await page.getByRole('heading', { level: 1, name: 'Academic Calendar' }).waitFor();
+    for (const v of ['Day', 'Week', 'Month', 'Semester', 'Year', 'Agenda', 'Timeline']) {
+      await calView(page, v);
+      await page.waitForTimeout(150);
+      await noHorizontalScroll(page, `calendar ${v}`);
+      if (name !== 'tablet' && ['Week', 'Month', 'Agenda'].includes(v)) await page.screenshot({ path: path.join(SHOTS, `p5-cal-${v.toLowerCase()}-${name}.png`) });
+    }
+    for (const t of ['today', 'week', 'recurring', 'clinicals', 'insights']) {
+      await page.goto(`${BASE}/#/schedule?tab=${t}`);
+      await page.getByRole('heading', { level: 1, name: 'Weekly Schedule' }).waitFor();
+      await page.waitForTimeout(150);
+      await noHorizontalScroll(page, `schedule ${t}`);
+      if (name !== 'tablet' && (t === 'today' || t === 'week')) await page.screenshot({ path: path.join(SHOTS, `p5-schedule-${t}-${name}.png`), fullPage: true });
+    }
   });
   await ctx.close();
 }

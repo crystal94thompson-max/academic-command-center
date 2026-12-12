@@ -1,6 +1,6 @@
 import { db } from './database';
 import { nowISO } from './repository';
-import type { AssignmentsUIPrefs, DashboardPrefs, UserPreferences, WidgetId } from './schema';
+import type { AssignmentsUIPrefs, CalendarUIPrefs, DashboardPrefs, PlanningPrefs, ReminderKind, UserPreferences, WidgetId } from './schema';
 
 export const ALL_WIDGETS: WidgetId[] = ['priorities', 'schedule', 'assignments', 'overview', 'courses', 'quickActions', 'week', 'forecast', 'routines'];
 
@@ -53,6 +53,8 @@ export function defaultPreferences(): UserPreferences {
       quietHoursEnd: '08:00',
       defaultOffsets: [2880, 1440],
       groupIntoDigest: true,
+      types: defaultReminderTypes(),
+      eventOffsets: [15],
     },
     collapsed: {},
     demoDataLoaded: false,
@@ -60,12 +62,37 @@ export function defaultPreferences(): UserPreferences {
     lastBackupAt: null,
     routinesSeeded: false,
     dashboard: defaultDashboard(),
-    planning: { dayStart: '08:00', dayEnd: '21:00', minBlockMinutes: 25 },
+    planning: defaultPlanning(),
     focusSession: null,
     courseFocusId: null,
     hideCompleted: false,
     assignmentsUI: defaultAssignmentsUI(),
+    calendarUI: defaultCalendarUI(),
   };
+}
+
+export function defaultPlanning(): PlanningPrefs {
+  return {
+    dayStart: '08:00',
+    dayEnd: '21:00',
+    minBlockMinutes: 25,
+    maxBlockMinutes: 50,
+    breakMinutes: 10,
+    maxDailyStudyMinutes: 240,
+    overloadHours: 10,
+    examPrepMinutes: 240,
+    examPrepDays: 7,
+    planningDay: 0,
+    plannerFocus: false,
+  };
+}
+
+export function defaultReminderTypes(): Record<ReminderKind, boolean> {
+  return { classes: true, deadlines: true, exams: true, clinicals: true, study: true, registration: true, weeklyPlanning: true, events: true };
+}
+
+export function defaultCalendarUI(): CalendarUIPrefs {
+  return { view: 'week', anchor: null, hidden: [], colors: {}, courseId: null, termId: null, q: '', showDone: false };
 }
 
 /** Fills in any fields added in newer versions so older saved preferences keep working. */
@@ -76,11 +103,12 @@ export function normalizePreferences(stored: Partial<UserPreferences> | undefine
     ...d,
     ...stored,
     id: 'user',
-    reminders: { ...d.reminders, ...(stored.reminders ?? {}) },
+    reminders: { ...d.reminders, ...(stored.reminders ?? {}), types: { ...d.reminders.types, ...(stored.reminders?.types ?? {}) } },
     collapsed: { ...(stored.collapsed ?? {}) },
     planning: { ...d.planning, ...(stored.planning ?? {}) },
     dashboard: normalizeDashboard(stored.dashboard),
     focusSession: stored.focusSession ?? null,
+    calendarUI: { ...defaultCalendarUI(), ...(stored.calendarUI ?? {}) },
     assignmentsUI: { ...defaultAssignmentsUI(), ...(stored.assignmentsUI ?? {}), filters: { ...defaultAssignmentsUI().filters, ...(stored.assignmentsUI?.filters ?? {}) } },
   };
 }

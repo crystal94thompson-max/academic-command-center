@@ -304,6 +304,7 @@ export interface ScheduleStudyInput {
   examId: ID | null;
   start: string;
   minutes: number;
+  blockType?: import('./schema').TimeBlockType;
 }
 
 export function scheduleStudy(input: ScheduleStudyInput) {
@@ -317,6 +318,7 @@ export function scheduleStudy(input: ScheduleStudyInput) {
     plannedEnd: new Date(start.getTime() + input.minutes * 60000).toISOString(),
     status: 'planned',
     method: 'deep_work',
+    blockType: input.blockType ?? (input.examId ? 'exam_prep' : input.assignmentId ? 'assignment' : 'study'),
   });
 }
 
@@ -328,7 +330,7 @@ export function addNotes(input: { courseId: ID | null; title: string; body: stri
   return createRecord('documents', { kind: 'notes', title: input.title.trim(), courseId: input.courseId, body: input.body, mimeType: 'text/plain' });
 }
 
-export async function uploadDocument(input: { file: File | Blob & { name?: string }; title: string; kind: DocumentKind; courseId: ID | null; unitId?: ID | null; assignmentId?: ID | null; tags?: string[] }) {
+export async function uploadDocument(input: { file: File | Blob & { name?: string }; title: string; kind: DocumentKind; courseId: ID | null; unitId?: ID | null; assignmentId?: ID | null; eventId?: ID | null; tags?: string[] }) {
   if (input.file.size > MAX_UPLOAD_BYTES) throw new Error('That file is larger than 25 MB. Try a smaller copy or save a link instead.');
   return db.transaction('rw', db.documents, db.documentBlobs, async () => {
     const doc = await createRecord('documents', {
@@ -337,6 +339,7 @@ export async function uploadDocument(input: { file: File | Blob & { name?: strin
       courseId: input.courseId,
       unitId: input.unitId ?? null,
       assignmentId: input.assignmentId ?? null,
+      eventId: input.eventId ?? null,
       tags: input.tags?.length ? input.tags : undefined,
       fileName: (input.file as File).name,
       mimeType: input.file.type || 'application/octet-stream',

@@ -6,6 +6,7 @@ import { setFocusMode } from '../../db/actions';
 import { usePreferences } from '../../state/PreferencesContext';
 import { Button } from '../ui';
 import { useAssignmentPanel } from '../assignments/PanelProvider';
+import { ReminderTray } from '../schedule/ReminderTray';
 
 function Brand() {
   return (
@@ -169,6 +170,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             {current?.label ?? 'Academic Command Center'}
           </span>
           <span className="topbar-spacer" />
+          <ReminderTray />
           <Button variant="primary" size="sm" className="quick-add-btn" onClick={() => capture()} aria-keyshortcuts="Alt+N">
             <Plus size={16} aria-hidden />
             Quick add
@@ -180,7 +182,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             onClick={() => setFocusMode(!prefs.focusMode)}
           >
             <Focus size={16} aria-hidden />
-            Focus mode
+            <span className="btn-text-sm">Focus mode</span>
           </Button>
         </header>
         <MobileDrawer open={menuOpen} onClose={() => setMenuOpen(false)} />

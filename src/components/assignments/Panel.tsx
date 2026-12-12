@@ -1,4 +1,4 @@
-import { Archive, ArrowDown, ArrowUp, CheckCircle2, Download, Inbox, Paperclip, Play, Plus, Repeat, Trash2, X } from 'lucide-react';
+import { Archive, ArrowDown, ArrowUp, CheckCircle2, Download, Inbox, Paperclip, Play, Plus, Repeat, Sparkles, Trash2, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { DuplicateError, recordGrade, scheduleStudy, startFocus, toggleStep, uploadDocument, MAX_UPLOAD_BYTES } from '../../db/actions';
@@ -36,7 +36,10 @@ import { usePreferences } from '../../state/PreferencesContext';
 import { useToast } from '../../state/Toast';
 import { ExtLink } from '../courses/bits';
 import { splitISO, toISO } from '../dashboard/context';
-import { Button, ConfirmDialog, Notice, ProgressBar, SelectInput, TextInput } from '../ui';
+import { Button, ConfirmDialog, Modal, Notice, ProgressBar, SelectInput, TextInput } from '../ui';
+import { AssistantList } from '../schedule/Assistant';
+import { useScheduleData } from '../../hooks/useCalendarData';
+import type { Suggestion } from '../../lib/scheduling';
 import { AssignmentFlags, CourseChip, courseOptions, DeadlineBadge, deadlineOf, PriorityBadge, StageSelect } from './bits';
 import { AutoField, InstantCheck, numOrNull, SaveIndicator, useAutosave } from './fields';
 import { useAssignmentModel, type AssignmentModel } from './model';
@@ -340,8 +343,35 @@ function DetailsFields({ a, model, save, errors }: { a: Assignment; model: Assig
     .sort((x, y) => (x.dueAt ?? '9').localeCompare(y.dueAt ?? '9'))
     .slice(0, 40);
   const depId = useId();
+  const { prefs } = usePreferences();
+  // Changing an official deadline that is already set needs a clear yes.
+  const [pendingDue, setPendingDue] = useState<string | null | undefined>(undefined);
+  const [dueKey, setDueKey] = useState(0);
+  const changeDue = (next: string | null) => {
+    if (!a.dueAt || next === a.dueAt) return save({ dueAt: next });
+    setPendingDue(next);
+  };
   return (
     <div className="stack-sm">
+      <ConfirmDialog
+        open={pendingDue !== undefined}
+        title="Change the official due date?"
+        body={
+          <p>
+            From <strong>{a.dueAt ? `${formatDate(a.dueAt)}, ${formatTime(a.dueAt, prefs.timeFormat)}` : 'none'}</strong> to <strong>{pendingDue ? `${formatDate(pendingDue)}, ${formatTime(pendingDue, prefs.timeFormat)}` : 'no due date'}</strong>. Only do this if your instructor changed it. To plan to finish earlier, set your target date instead.
+          </p>
+        }
+        confirmLabel="Change due date"
+        cancelLabel="Keep the current date"
+        onCancel={() => {
+          setPendingDue(undefined);
+          setDueKey((k) => k + 1);
+        }}
+        onConfirm={async () => {
+          await save({ dueAt: pendingDue ?? null });
+          setPendingDue(undefined);
+        }}
+      />
       <AutoField label="Title" initial={a.title} onCommit={(v) => save({ title: v })} error={errors.title} />
       <div className="form-grid">
         <SelectInput
@@ -357,8 +387,8 @@ function DetailsFields({ a, model, save, errors }: { a: Assignment; model: Assig
         {units.length > 0 && <SelectInput label="Week or module" value={a.unitId ?? ''} onChange={(v) => save({ unitId: v || null })} emptyLabel="— None —" options={units.map((u) => ({ value: u.id, label: unitName(course ?? {}, u) }))} />}
       </div>
       <div className="form-grid">
-        <AutoField label="Due date" type="date" initial={due.date} onCommit={(v) => save({ dueAt: v ? toISO(v, due.time || '23:59') : null })} error={errors.dueAt} />
-        <AutoField label="Due time" type="time" initial={due.time} onCommit={(v) => (due.date ? save({ dueAt: toISO(due.date, v || '23:59') }) : undefined)} hint={due.date ? undefined : 'Set the date first.'} />
+        <AutoField key={`dd${dueKey}`} label="Due date" type="date" initial={due.date} onCommit={(v) => changeDue(v ? toISO(v, due.time || '23:59') : null)} error={errors.dueAt} />
+        <AutoField key={`dt${dueKey}`} label="Due time" type="time" initial={due.time} onCommit={(v) => (due.date ? changeDue(toISO(due.date, v || '23:59')) : undefined)} hint={due.date ? undefined : 'Set the date first.'} />
         <AutoField label="Available from" type="date" initial={avail.date} onCommit={(v) => save({ availableAt: v ? toISO(v, avail.time || '00:00') : null })} error={errors.availableAt} />
         <AutoField label="Your target date" type="date" initial={target.date} onCommit={(v) => save({ targetAt: v ? toISO(v, '17:00') : null })} hint="Optional: finish early, before the real deadline." />
       </div>
@@ -687,8 +717,17 @@ function StudySection({ a, model }: { a: Assignment; model: AssignmentModel }) {
   const [time, setTime] = useState('');
   const [mins, setMins] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [finding, setFinding] = useState(false);
+  const planned = sessions.filter((s) => s.status !== 'skipped' && s.plannedStart && s.plannedEnd).reduce((n, s) => n + Math.round((Date.parse(s.plannedEnd!) - Date.parse(s.plannedStart!)) / 60000), 0);
+  const actual = sessions.filter((s) => s.status === 'completed').reduce((n, s) => n + (s.actualMinutes ?? 0), 0);
   return (
     <Section title="Study sessions">
+      {sessions.length > 0 && (
+        <p className="small">
+          Planned {formatMinutes(planned)} · done {formatMinutes(actual)}
+          {a.estimatedMinutes ? ` · estimate ${formatMinutes(a.estimatedMinutes)}` : ''}. Moving study time never changes the due date.
+        </p>
+      )}
       {sessions.length === 0 ? (
         <p className="small muted">None yet.</p>
       ) : (
@@ -703,6 +742,23 @@ function StudySection({ a, model }: { a: Assignment; model: AssignmentModel }) {
           ))}
         </ul>
       )}
+      {!isDone(a) && (
+        <Button size="sm" className="mt-2" onClick={() => setFinding(true)}>
+          <Sparkles size={16} aria-hidden /> Find time for this
+        </Button>
+      )}
+      {finding && (
+        <FindTimeModal
+          a={a}
+          onClose={() => setFinding(false)}
+          onAdjust={(s) => {
+            setDate(dateKey(s.start));
+            setTime(`${String(s.start.getHours()).padStart(2, '0')}:${String(s.start.getMinutes()).padStart(2, '0')}`);
+            setMins(String(Math.round((s.end.getTime() - s.start.getTime()) / 60000)));
+            setFinding(false);
+          }}
+        />
+      )}
       <form
         className="step-add mt-2"
         onSubmit={async (e) => {
@@ -714,7 +770,7 @@ function StudySection({ a, model }: { a: Assignment; model: AssignmentModel }) {
           if (!mins || !(m > 0) || m > 600) errs.mins = 'Use 1 to 600 minutes.';
           setErrors(errs);
           if (Object.keys(errs).length) return;
-          await scheduleStudy({ title: `Work on ${a.title}`, courseId: a.courseId, assignmentId: a.id, examId: null, start: toISO(date, time)!, minutes: m });
+          await scheduleStudy({ title: `Work on ${a.title}`, courseId: a.courseId, assignmentId: a.id, examId: null, start: toISO(date, time)!, minutes: m, blockType: 'assignment' });
           toast('Study time scheduled.');
           setTime('');
           setMins('');
@@ -726,6 +782,16 @@ function StudySection({ a, model }: { a: Assignment; model: AssignmentModel }) {
         <Button type="submit">Schedule study time</Button>
       </form>
     </Section>
+  );
+}
+
+/** Suggestions for this assignment only, placed in your free time. Nothing is added until you accept. */
+function FindTimeModal({ a, onClose, onAdjust }: { a: Assignment; onClose: () => void; onAdjust: (s: Suggestion) => void }) {
+  const data = useScheduleData();
+  return (
+    <Modal open onClose={onClose} title={`Find time for ${a.title}`} wide actions={<Button onClick={onClose}>Close</Button>}>
+      {!data ? <div aria-busy="true" style={{ minHeight: 120 }} /> : <AssistantList data={data} scope={{ assignmentId: a.id }} onAdjust={onAdjust} onOpenAssignment={onClose} />}
+    </Modal>
   );
 }
 

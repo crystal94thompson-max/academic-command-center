@@ -1,3 +1,4 @@
+import { defaultPlanning } from '../db/preferences';
 import { describe, expect, it } from 'vitest';
 import type { Assignment, AssignmentSubtask, ClassSchedule, Exam, Grade, GradingCategory, PersonalSchedule, ScheduleException, StudySession } from '../db/schema';
 import {
@@ -159,7 +160,7 @@ describe('priorities', () => {
 });
 
 describe('daily schedule', () => {
-  const planning = { dayStart: '08:00', dayEnd: '21:00', minBlockMinutes: 25 };
+  const planning = { ...defaultPlanning(), dayStart: '08:00', dayEnd: '21:00', minBlockMinutes: 25 };
   const rec = (days: number[], s: string, e: string) => ({ frequency: 'weekly' as const, daysOfWeek: days as never, startTime: s, endTime: e, startDate: '2026-08-01', endDate: null });
   const cls: ClassSchedule = { ...base, id: 'cls', courseId: 'c1', meetingType: 'lecture', recurrence: rec([1], '09:00', '11:00') };
   const work: PersonalSchedule = { ...base, id: 'work', title: 'Shift', category: 'work', flexibility: 'fixed', recurrence: rec([1], '10:00', '16:00') };

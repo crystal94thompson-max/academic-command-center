@@ -127,6 +127,7 @@ export interface TermInput {
   registrationOpens?: string | null;
   registrationCloses?: string | null;
   withdrawalDeadline?: string | null;
+  addDropDeadline?: string | null;
   tuitionDeadline?: string | null;
   breaks?: TermBreak[];
   status: Term['status'];
@@ -165,6 +166,7 @@ export async function saveTerm(input: TermInput, id?: ID): Promise<ID> {
     registrationOpens: input.registrationOpens || null,
     registrationCloses: input.registrationCloses || null,
     withdrawalDeadline: input.withdrawalDeadline || null,
+    addDropDeadline: input.addDropDeadline || null,
     tuitionDeadline: input.tuitionDeadline || null,
     breaks: (input.breaks ?? []).map((b) => ({ ...b, id: b.id || newId(), name: clean(b.name) || 'Break' })),
     status: input.status,

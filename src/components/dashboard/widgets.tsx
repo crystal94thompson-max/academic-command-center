@@ -307,6 +307,9 @@ export function ScheduleWidget() {
         <p className="small muted">
           Open study time{day === 'today' ? ' left today' : ''}: <strong>{formatMinutes(plan.availableMinutes)}</strong> · Study planned: <strong>{formatMinutes(plan.plannedStudyMinutes)}</strong>
         </p>
+        <p className="small">
+          <Link to={`/calendar?view=day&date=${dateKey(day === 'today' ? model.now : addDays(model.now, 1))}`}>Open in calendar</Link> · <Link to="/schedule?tab=today">Daily planner</Link>
+        </p>
       </div>
 
       {plan.conflicts.map((c) => (
