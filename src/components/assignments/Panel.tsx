@@ -16,6 +16,7 @@ import {
   ValidationError,
 } from '../../db/assignmentActions';
 import { db } from '../../db/database';
+import { LinkedConcepts } from '../study/Linked';
 import { archiveRecord, deleteRecord, describeImpact, getImpact, restoreRecord } from '../../db/repository';
 import type { Assignment, AssignmentKind, AssignmentSubtask, PriorityLevel } from '../../db/schema';
 import { dateKey, formatMinutes, isDone } from '../../lib/academics';
@@ -227,6 +228,11 @@ function PanelBody({ a, model, titleId, onClose, onOpen }: { a: Assignment; mode
 
         <AttachmentsSection a={a} model={model} />
         <StudySection a={a} model={model} />
+        {a.courseId && (
+          <Section title="Related concepts">
+            <LinkedConcepts table="assignments" id={a.id} courseId={a.courseId} conceptIds={a.conceptIds ?? []} title={`Concepts for ${a.title}`} />
+          </Section>
+        )}
 
         <Section title="Notes">
           <AutoField label="Your notes" initial={a.notes ?? ''} onCommit={(v) => save({ notes: v })} multiline rows={4} error={errors.notes} />

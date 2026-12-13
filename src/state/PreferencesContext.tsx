@@ -18,6 +18,7 @@ const merge = (a: Patch | null, b: Patch): Patch => ({
   ...b,
   ...(a?.reminders || b.reminders ? { reminders: { ...(a?.reminders ?? {}), ...(b.reminders ?? {}) } as UserPreferences['reminders'] } : {}),
   ...(a?.collapsed || b.collapsed ? { collapsed: { ...(a?.collapsed ?? {}), ...(b.collapsed ?? {}) } } : {}),
+  ...(a?.learning || b.learning ? { learning: { ...(a?.learning ?? {}), ...(b.learning ?? {}) } as UserPreferences['learning'] } : {}),
 });
 
 /**

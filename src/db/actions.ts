@@ -232,6 +232,7 @@ export interface FocusTarget {
   courseId?: ID | null;
   assignmentId?: ID | null;
   examId?: ID | null;
+  conceptId?: ID | null;
 }
 
 /** Starts (or resumes) a timed study session and enters focus mode. */
@@ -246,6 +247,7 @@ export async function startFocus(target: FocusTarget) {
     courseId: target.courseId ?? null,
     assignmentId: target.assignmentId ?? null,
     examId: target.examId ?? null,
+    conceptId: target.conceptId ?? null,
     plannedStart: nowISO(),
     method: 'deep_work',
     status: 'in_progress',

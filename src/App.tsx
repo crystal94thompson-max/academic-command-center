@@ -15,10 +15,12 @@ import Resources from './pages/Resources';
 import ModulePage from './pages/ModulePage';
 import NotFound from './pages/NotFound';
 import Settings from './pages/Settings';
+import Study from './pages/Study';
+import ConceptWorkspace from './pages/ConceptWorkspace';
 import { PreferencesProvider, usePreferences } from './state/PreferencesContext';
 import { ToastProvider } from './state/Toast';
 
-const BUILT = ['dashboard', 'settings', 'courses', 'grades', 'resources', 'assignments', 'calendar', 'schedule'];
+const BUILT = ['dashboard', 'settings', 'courses', 'grades', 'resources', 'assignments', 'calendar', 'schedule', 'study'];
 
 function Routed() {
   const { ready } = usePreferences();
@@ -40,6 +42,8 @@ function Routed() {
         <Route path="/assignments" element={<Assignments />} />
         <Route path="/calendar" element={<Calendar />} />
         <Route path="/schedule" element={<Schedule />} />
+        <Route path="/study" element={<Study />} />
+        <Route path="/study/concept/:conceptId" element={<ConceptWorkspace />} />
         {MODULES.filter((m) => !BUILT.includes(m.id)).map((m) => (
           <Route key={m.id} path={m.path} element={<ModulePage mod={m} />} />
         ))}

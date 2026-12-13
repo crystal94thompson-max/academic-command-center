@@ -1,6 +1,6 @@
-import { ArrowDown, ArrowUp, BookOpenCheck, Check, Circle, FileUp, Flag, Focus, GraduationCap, ListPlus, MoreHorizontal, Pencil, Plus, Repeat, Sparkles } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpenCheck, Check, Circle, FileUp, Flag, Focus, GraduationCap, ListPlus, MoreHorizontal, NotebookPen, Pencil, Plus, Repeat, Sparkles } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Link, NavLink, useParams } from 'react-router-dom';
+import { Link, NavLink, useNavigate, useParams } from 'react-router-dom';
 import { CourseTitleLink, Empty, ExtLink, gradeText, Meter, StatusBadge, timingText } from '../components/courses/bits';
 import { AcademicUIProvider, useCourseUI } from '../components/courses/context';
 import { DocumentLibrary } from '../components/courses/DocumentLibrary';
@@ -66,6 +66,7 @@ function Workspace() {
 function CoursePage({ course, tab }: { course: Course; tab: TabId }) {
   const { data, open } = useCourseUI();
   const { prefs, update } = usePreferences();
+  const navigate = useNavigate();
   const toast = useToast();
   const archive = useArchive();
   const [more, setMore] = useState(false);
@@ -95,6 +96,15 @@ function CoursePage({ course, tab }: { course: Course; tab: TabId }) {
             </Button>
             <Button variant="secondary" onClick={() => open({ kind: 'courseDetails', id: course.id })}>
               <Pencil size={18} aria-hidden /> Edit details
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={async () => {
+                await update({ learning: { ...prefs.learning, courseId: course.id, unitId: null } });
+                navigate('/study');
+              }}
+            >
+              <NotebookPen size={18} aria-hidden /> Study concepts
             </Button>
             <Button variant="ghost" aria-expanded={more} aria-controls="course-more" onClick={() => setMore((v) => !v)}>
               <MoreHorizontal size={18} aria-hidden /> More

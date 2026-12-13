@@ -193,6 +193,9 @@ export function OccurrenceDialog({ data, occ, onClose, actions }: { data: Schedu
             <Button size="sm" variant="primary" onClick={() => actions.newBlock({ examId: exam.id, courseId: exam.courseId, blockType: 'exam_prep', title: `Prepare: ${exam.title}` })}>
               <CalendarPlus size={16} aria-hidden /> Schedule prep
             </Button>
+            <Link className="btn btn-secondary btn-sm" to="/study?tab=exams" onClick={onClose}>
+              Review concepts
+            </Link>
             <Link className="btn btn-secondary btn-sm" to={`/courses/${exam.courseId}/exams`} onClick={onClose}>
               Edit in course
             </Link>

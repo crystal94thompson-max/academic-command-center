@@ -1,4 +1,7 @@
+import { useLiveQuery } from 'dexie-react-hooks';
 import { Check, Pause, Play, Square, Timer } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { db } from '../../db/database';
 import { discardFocus, elapsedSeconds, finishFocus, pauseFocus, resumeFocus, startFocus, toggleStep } from '../../db/actions';
 import { useNow } from '../../hooks/useDashboardData';
 import { formatMinutes, nextStep, remainingWork, assignmentProgress } from '../../lib/academics';
@@ -7,6 +10,7 @@ import { usePreferences } from '../../state/PreferencesContext';
 import { useToast } from '../../state/Toast';
 import { Button, Notice, ProgressBar } from '../ui';
 import { useDashboard } from './context';
+import { masteryLabel } from '../../lib/learning';
 
 const clock = (sec: number) => {
   const h = Math.floor(sec / 3600);
@@ -30,8 +34,9 @@ export function FocusView() {
   const [kind, refId] = (fs?.targetKey ?? model.priorities[0]?.key ?? '').split(':');
   const assignment = kind === 'assignment' ? model.raw.assignments.find((a) => a.id === refId) : undefined;
   const exam = kind === 'exam' ? model.raw.exams.find((e) => e.id === refId) : undefined;
+  const concept = useLiveQuery(() => (kind === 'concept' && refId ? db.concepts.get(refId) : undefined), [kind, refId]);
   const title = fs?.title ?? model.priorities[0]?.title;
-  const course = model.courseById.get(assignment?.courseId ?? exam?.courseId ?? '');
+  const course = model.courseById.get(assignment?.courseId ?? exam?.courseId ?? concept?.courseId ?? '');
 
   if (!title)
     return (
@@ -48,7 +53,7 @@ export function FocusView() {
   const progress = assignment ? assignmentProgress(assignment, model.raw.steps) : null;
   const elapsed = fs ? elapsedSeconds(fs, now.getTime()) : 0;
   const running = !!fs?.runningSince;
-  const instructions = assignment?.description || exam?.coverage;
+  const instructions = assignment?.description || exam?.coverage || concept?.summary || concept?.sections.find((x) => x.key === 'definition' || x.key === 'classification' || x.key === 'purpose')?.body;
   const due = assignment?.dueAt ?? exam?.startsAt;
 
   return (
@@ -87,6 +92,13 @@ export function FocusView() {
               <Button size="sm" onClick={() => open({ kind: 'progress', assignmentId: assignment.id })}>
                 Add steps or update progress
               </Button>
+            </div>
+          ) : concept ? (
+            <div className="stack-sm">
+              <p className="small">Work through the concept from its foundations up. Mastery is now “{masteryLabel(concept.mastery)}” — finishing this session does not change it; you decide when it has.</p>
+              <Link className="btn btn-sm" to={`/study/concept/${concept.id}`}>
+                Open the concept
+              </Link>
             </div>
           ) : (
             <p className="small muted">Pick one topic to review for the next stretch of time.</p>

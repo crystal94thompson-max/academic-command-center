@@ -284,6 +284,8 @@ export interface Assignment extends BaseRecord {
   recurrenceId?: ID | null;
   /** Occurrence number within its recurrence rule (1, 2, 3…). */
   occurrenceKey?: string | null;
+  /** Phase 6: concepts this assignment practises. */
+  conceptIds?: ID[];
 }
 
 export type RepeatFrequency = 'weekly' | 'biweekly';
@@ -346,6 +348,8 @@ export interface Exam extends BaseRecord {
   unitId?: ID | null;
   status: ExamStatus;
   notes?: string;
+  /** Phase 6: concepts this exam covers. */
+  conceptIds?: ID[];
 }
 
 export interface Grade extends BaseRecord {
@@ -604,6 +608,8 @@ export interface StudySession extends BaseRecord {
   location?: string;
   /** How many times the block was moved to a later time. */
   rescheduledCount?: number;
+  /** Phase 6: the concept this session studied. Finishing a session never changes mastery. */
+  conceptId?: ID | null;
 }
 
 export type TimeBlockType = 'study' | 'assignment' | 'exam_prep' | 'reading' | 'clinical_prep' | 'meal' | 'exercise' | 'break' | 'personal' | 'travel';
@@ -838,6 +844,28 @@ export interface UserPreferences {
   assignmentsUI: AssignmentsUIPrefs;
   /** Phase 5: Academic Calendar view, date and visible calendars. */
   calendarUI: CalendarUIPrefs;
+  /** Phase 6: Study Center learning preferences and where you left off. */
+  learning: LearningPrefs;
+}
+
+export type LearningMode = 'bottom_up' | 'top_down' | 'sequential' | 'visual' | 'clinical' | 'quick_review' | 'exam_prep';
+export interface LearningPrefs {
+  /** Default is bottom-up: foundations first. */
+  mode: LearningMode;
+  /** A different mode for particular courses (some subjects suit another order). */
+  courseModes: Record<ID, LearningMode>;
+  /** Hide sections marked nonessential. */
+  hideNonessential: boolean;
+  /** Most study recommendations shown at once (keeps load low). */
+  maxRecommendations: number;
+  /** Where you were: course, unit and concept. */
+  courseId: ID | null;
+  unitId: ID | null;
+  lastConceptId: ID | null;
+  /** Sections you opened, per concept, so you return to the same place. */
+  openSections: Record<ID, string[]>;
+  /** Section layouts you saved as your own templates. */
+  customTemplates: CustomTemplate[];
 }
 
 export type CalendarView = 'day' | 'week' | 'month' | 'semester' | 'year' | 'agenda' | 'timeline';
@@ -877,6 +905,7 @@ export interface AssignmentsUIPrefs {
 }
 
 export type WidgetId =
+  | 'learning'
   | 'overview'
   | 'priorities'
   | 'schedule'
@@ -936,6 +965,123 @@ export interface FocusSession {
   runningSince: ISODateTime | null;
 }
 
+/* ───────────────────────── Phase 6: bottom-up learning ───────────────────────── */
+
+/** Where a concept sits, from foundations up to assessment. */
+export type ConceptLevel = 'terminology' | 'concept' | 'mechanism' | 'relationship' | 'integration' | 'application' | 'assessment';
+export type MasteryLevel = 'not_introduced' | 'introduced' | 'recognizing' | 'understanding' | 'connecting' | 'applying' | 'mastered';
+/** A built-in template, or `custom:<id>` for one you saved. */
+export type ConceptTemplate = 'general' | 'disease' | 'pharmacology' | 'skill' | `custom:${string}`;
+export type SectionRole = 'foundation' | 'core' | 'mechanism' | 'connection' | 'application' | 'assessment' | 'personal';
+/** A section layout you saved to reuse. */
+export interface CustomTemplate {
+  id: ID;
+  name: string;
+  sections: { key: string; title: string; role: SectionRole }[];
+}
+/** Who wrote a piece of content — kept so source text, your words and AI text are never mixed up. */
+export type ContentOrigin = 'user' | 'source' | 'ai';
+
+export interface SourceRef {
+  /** A document in Academic Resources, if the source is uploaded. */
+  documentId?: ID | null;
+  /** Free-text citation: book, chapter, slide or page. */
+  citation: string;
+}
+
+export interface ConceptSection {
+  id: ID;
+  /** Template key (e.g. 'definition', 'pathophysiology') or 'custom'. */
+  key: string;
+  title: string;
+  body: string;
+  origin: ContentOrigin;
+  sources: SourceRef[];
+  /** What kind of thinking the section asks for; used to order sections by learning mode. */
+  role: SectionRole;
+  /** Hidden by you (kept, not shown). */
+  hidden?: boolean;
+}
+
+export interface MasteryEvent {
+  at: ISODateTime;
+  level: MasteryLevel;
+  /** How it was decided. Mastery never changes from finishing a study session. */
+  via: 'self' | 'practice' | 'demonstrated';
+  note?: string;
+}
+
+export interface Concept extends BaseRecord {
+  courseId: ID;
+  unitId?: ID | null;
+  title: string;
+  level: ConceptLevel;
+  template: ConceptTemplate;
+  /** One-line summary shown in lists and on the map. */
+  summary: string;
+  sections: ConceptSection[];
+  /** Concepts to understand first. */
+  prerequisites: ID[];
+  /** Concepts that connect without one needing the other. */
+  related: ID[];
+  mastery: MasteryLevel;
+  masteryHistory: MasteryEvent[];
+  /** You marked this as confusing. */
+  confused: Flag;
+  confusionNote?: string;
+  sortOrder: number;
+}
+
+/** A lecture slide deck, textbook chapter, study guide or note attached to a concept. */
+export interface ConceptMaterial extends BaseRecord {
+  conceptId: ID;
+  documentId: ID;
+  /** Pages, slides or section. */
+  location?: string;
+  note?: string;
+}
+
+export type GapKind = 'terminology' | 'foundation' | 'mechanism' | 'connection' | 'application' | 'recall' | 'misread';
+
+export interface QuestionAttempt {
+  at: ISODateTime;
+  correct: boolean;
+  /** For a wrong answer: what got in the way. */
+  gap?: GapKind | null;
+  note?: string;
+}
+
+export interface PracticeQuestion extends BaseRecord {
+  conceptId: ID;
+  courseId: ID;
+  prompt: string;
+  answer: string;
+  /** Why the answer is right. */
+  rationale?: string;
+  origin: ContentOrigin;
+  sources: SourceRef[];
+  attempts: QuestionAttempt[];
+}
+
+export type QuestionSource = 'lecture' | 'reading' | 'clinical' | 'independent' | 'other';
+export type QuestionStatus = 'open' | 'researching' | 'answered';
+
+/** A question you want answered — captured in a lecture, reading, clinical or while studying. */
+export interface LearningQuestion extends BaseRecord {
+  question: string;
+  courseId?: ID | null;
+  conceptId?: ID | null;
+  /** Where the question came up. */
+  capturedIn: QuestionSource;
+  /** e.g. "Week 3 lecture, slide 12". */
+  capturedDetail?: string;
+  priority: 'low' | 'normal' | 'high';
+  answer?: string;
+  references: string[];
+  status: QuestionStatus;
+  answeredAt?: ISODateTime | null;
+}
+
 /* ───────────────────────── Table registry ───────────────────────── */
 
 export interface TableRecordMap {
@@ -971,6 +1117,10 @@ export interface TableRecordMap {
   clinicalRotations: ClinicalRotation;
   clinicalLogs: ClinicalLog;
   weeklyPlans: WeeklyPlan;
+  concepts: Concept;
+  conceptMaterials: ConceptMaterial;
+  practiceQuestions: PracticeQuestion;
+  learningQuestions: LearningQuestion;
 }
 
 export type EntityTable = keyof TableRecordMap;
@@ -1008,6 +1158,10 @@ export const ENTITY_TABLES: EntityTable[] = [
   'clinicalRotations',
   'clinicalLogs',
   'weeklyPlans',
+  'concepts',
+  'conceptMaterials',
+  'practiceQuestions',
+  'learningQuestions',
 ];
 
 /** Human labels used in confirmations and summaries. */
@@ -1044,4 +1198,8 @@ export const TABLE_LABELS: Record<EntityTable, { one: string; many: string }> = 
   clinicalRotations: { one: 'clinical rotation', many: 'clinical rotations' },
   clinicalLogs: { one: 'clinical hours entry', many: 'clinical hours entries' },
   weeklyPlans: { one: 'weekly plan', many: 'weekly plans' },
+  concepts: { one: 'concept', many: 'concepts' },
+  conceptMaterials: { one: 'linked material', many: 'linked materials' },
+  practiceQuestions: { one: 'practice question', many: 'practice questions' },
+  learningQuestions: { one: 'question', many: 'questions' },
 };

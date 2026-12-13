@@ -242,6 +242,7 @@ export interface BlockInput {
   courseId?: ID | null;
   assignmentId?: ID | null;
   examId?: ID | null;
+  conceptId?: ID | null;
   location?: string;
   notes?: string;
   reminderOffsets?: number[];
@@ -270,6 +271,7 @@ export async function saveBlock(input: BlockInput, id?: ID): Promise<StudySessio
     courseId: input.courseId ?? null,
     assignmentId: input.assignmentId ?? null,
     examId: input.examId ?? null,
+    conceptId: input.conceptId ?? null,
     location: input.location?.trim() || undefined,
     notes: input.notes?.trim() || undefined,
     reminderOffsets: validOffsets(input.reminderOffsets),

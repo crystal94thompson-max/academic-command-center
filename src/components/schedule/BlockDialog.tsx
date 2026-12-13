@@ -1,5 +1,8 @@
 import { CheckCircle2, RotateCcw, SkipForward, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { Link } from 'react-router-dom';
+import { db } from '../../db/database';
 import { ValidationError } from '../../db/assignmentActions';
 import { completeBlock, reopenBlock, saveBlock, skipBlock } from '../../db/calendarActions';
 import { deleteRecord } from '../../db/repository';
@@ -19,6 +22,7 @@ export interface NewBlockDefaults {
   assignmentId?: string | null;
   examId?: string | null;
   courseId?: string | null;
+  conceptId?: string | null;
   title?: string;
 }
 
@@ -40,6 +44,8 @@ function BlockForm({ data, b, defaults, onClose, onOpenAssignment }: { data: Sch
   const s0 = b?.plannedStart ? new Date(b.plannedStart) : (defaults?.start ?? atTime(dateKey(new Date()), '16:00'));
   const e0 = b?.plannedEnd ? new Date(b.plannedEnd) : (defaults?.end ?? new Date(s0.getTime() + 50 * 60000));
   const linked = data.assignments.find((a) => a.id === (b?.assignmentId ?? defaults?.assignmentId));
+  const conceptId = b ? b.conceptId : defaults?.conceptId;
+  const concept = useLiveQuery(() => (conceptId ? db.concepts.get(conceptId) : undefined), [conceptId]);
   const [v, setV] = useState({
     title: b?.title ?? defaults?.title ?? (linked ? `Work on ${linked.title}` : ''),
     blockType: (b ? blockTypeOf(b) : (defaults?.blockType ?? (defaults?.assignmentId ? 'assignment' : defaults?.examId ? 'exam_prep' : 'study'))) as TimeBlockType,
@@ -71,7 +77,7 @@ function BlockForm({ data, b, defaults, onClose, onOpenAssignment }: { data: Sch
     setErrors(errs);
     if (Object.keys(errs).length) return false;
     try {
-      await saveBlock({ title: v.title, blockType: v.blockType, start: start.toISOString(), end: end.toISOString(), courseId: v.courseId || null, assignmentId: v.assignmentId || null, examId: v.examId || null, location: v.location, notes: v.notes, reminderOffsets: v.reminders }, b?.id);
+      await saveBlock({ title: v.title, blockType: v.blockType, start: start.toISOString(), end: end.toISOString(), courseId: v.courseId || null, assignmentId: v.assignmentId || null, examId: v.examId || null, conceptId: b ? (b.conceptId ?? null) : (defaults?.conceptId ?? null), location: v.location, notes: v.notes, reminderOffsets: v.reminders }, b?.id);
       toast(b ? 'Block saved. Official deadlines are unchanged.' : 'Time block added.');
     } catch (err) {
       if (err instanceof ValidationError) {
@@ -147,6 +153,15 @@ function BlockForm({ data, b, defaults, onClose, onOpenAssignment }: { data: Sch
               </Button>
             )}
           </div>
+        )}
+        {concept && (
+          <Notice tone="sage">
+            Studying{' '}
+            <Link to={`/study/concept/${concept.id}`} onClick={onClose}>
+              {concept.title}
+            </Link>
+            . Completing this block logs your time; it does not change the concept’s mastery.
+          </Notice>
         )}
         {linked && (
           <Notice tone="sage">

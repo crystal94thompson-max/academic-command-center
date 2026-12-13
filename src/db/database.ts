@@ -79,6 +79,14 @@ export class AcademicDB extends Dexie {
       documents: `${COMMON}, kind, schoolId, termId, courseId, assignmentId, unitId, eventId`,
       reminders: `${COMMON}, remindAt, status, [targetTable+targetId], targetId, key`,
     });
+    // v6 (Phase 6): bottom-up learning. Existing records are untouched.
+    this.version(6).stores({
+      concepts: `${COMMON}, courseId, unitId, level, mastery`,
+      conceptMaterials: `${COMMON}, conceptId, documentId`,
+      practiceQuestions: `${COMMON}, conceptId, courseId`,
+      learningQuestions: `${COMMON}, courseId, conceptId, status`,
+      studySessions: `${COMMON}, courseId, assignmentId, examId, plannedStart, status, conceptId`,
+    });
   }
 }
 
@@ -86,4 +94,4 @@ export interface AcademicDB extends EntityTables {}
 
 export const db = new AcademicDB();
 
-export const DB_SCHEMA_VERSION = 5;
+export const DB_SCHEMA_VERSION = 6;

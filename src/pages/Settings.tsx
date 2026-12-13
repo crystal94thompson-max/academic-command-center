@@ -9,7 +9,9 @@ import { db, DB_SCHEMA_VERSION } from '../db/database';
 import { loadDemoData, removeDemoData } from '../db/demoData';
 import { setFocusMode } from '../db/actions';
 import type { Program, ReminderKind, School, Term } from '../db/schema';
-import { CALENDAR_SYNC_PROVIDERS, calendarSyncEnabled, DATA_TOOLS, LMS_PROVIDERS, STATUS_LABEL } from '../integrations/registry';
+import { MODES } from '../lib/learning';
+import { deleteTemplate } from '../db/learningActions';
+import { CALENDAR_SYNC_PROVIDERS, calendarSyncEnabled, DATA_TOOLS, LEARNING_AI, LMS_PROVIDERS, STATUS_LABEL } from '../integrations/registry';
 import { REMINDER_KIND_LABELS } from '../lib/reminders';
 import { formatDate } from '../lib/format';
 import { usePreferences } from '../state/PreferencesContext';
@@ -19,6 +21,7 @@ const SECTIONS = [
   { id: 'display', label: 'Display & accessibility' },
   { id: 'time', label: 'Time & calendar' },
   { id: 'reminders', label: 'Reminders' },
+  { id: 'study', label: 'Study Center' },
   { id: 'academic-structure', label: 'Schools, programs & terms' },
   { id: 'data', label: 'Your data' },
   { id: 'integrations', label: 'Connections' },
@@ -63,6 +66,7 @@ export default function Settings() {
           <DisplaySection />
           <TimeSection />
           <RemindersSection />
+          <StudySection />
           <AcademicStructureSection />
           <DataSection />
           <IntegrationsSection />
@@ -375,6 +379,63 @@ const DEGREE_TYPES = [
   { value: 'other', label: 'Other' },
 ];
 const label = (opts: { value: string; label: string }[], v: unknown) => opts.find((o) => o.value === v)?.label ?? '';
+
+function StudySection() {
+  const { prefs, update } = usePreferences();
+  const l = prefs.learning;
+  const set = (patch: Partial<typeof l>) => update({ learning: { ...l, ...patch } });
+  const [removing, setRemoving] = useState<string | null>(null);
+  return (
+    <Collapsible id="study" title="Study Center" defaultOpen={false}>
+      <div className="stack-sm">
+        <SelectInput
+          label="Default learning mode"
+          value={l.mode}
+          onChange={(v) => set({ mode: v as typeof l.mode })}
+          options={MODES.map((m) => ({ value: m.key, label: m.label }))}
+          hint={`${MODES.find((m) => m.key === l.mode)?.hint ?? ''} Each course can use its own mode; choose it in the Study Center.`}
+        />
+        <SelectInput
+          label="Study suggestions shown at once"
+          value={String(l.maxRecommendations)}
+          onChange={(v) => set({ maxRecommendations: Number(v) })}
+          options={[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) }))}
+          hint="Fewer suggestions are easier to act on."
+        />
+        <Switch label="Hide nonessential sections" description="Show just the core sections of each concept. Hidden sections are one click away." checked={l.hideNonessential} onChange={(v) => set({ hideNonessential: v })} />
+        <h3 className="h-sm">Your concept templates</h3>
+        {l.customTemplates.length ? (
+          <ul className="list">
+            {l.customTemplates.map((t) => (
+              <li key={t.id} className="list-row compact">
+                <span className="grow">
+                  <strong>{t.name}</strong>
+                  <span className="small muted" style={{ display: 'block' }}>{t.sections.map((x) => x.title).join(' · ')}</span>
+                </span>
+                <Button size="sm" variant="ghost" onClick={() => setRemoving(t.id)}>
+                  Delete
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="small muted">None yet. In any concept, “Save layout as a template” keeps its sections for next time.</p>
+        )}
+      </div>
+      <ConfirmDialog
+        open={!!removing}
+        title="Delete this template?"
+        body="Concepts already using it keep their sections."
+        confirmLabel="Delete template"
+        onCancel={() => setRemoving(null)}
+        onConfirm={async () => {
+          await deleteTemplate(removing!);
+          setRemoving(null);
+        }}
+      />
+    </Collapsible>
+  );
+}
 
 function AcademicStructureSection() {
   const schools = useLiveQuery(() => db.schools.where('archived').equals(0).toArray(), []) ?? [];
@@ -752,6 +813,16 @@ function IntegrationsSection() {
               <Badge tone={p.status === 'available' ? 'sage' : 'neutral'}>{p.status === 'available' ? 'Available' : 'Planned'}</Badge>
             </li>
           ))}
+        </ul>
+        <h3 style={{ marginTop: 16 }}>Study Center</h3>
+        <ul className="list">
+          <li className="list-row">
+            <span className="grow">
+              <strong>{LEARNING_AI.name}</strong>
+              <span className="small muted" style={{ display: 'block' }}>{LEARNING_AI.description}</span>
+            </span>
+            <Badge tone="neutral">Not configured</Badge>
+          </li>
         </ul>
       </div>
     </Collapsible>

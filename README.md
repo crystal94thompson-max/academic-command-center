@@ -4,15 +4,16 @@ A calm, structured academic planner for a working college student — built for
 predictability, one-step-at-a-time focus, and accountability without shame.
 All data lives on your device (IndexedDB). Nothing is sent to a server.
 
-**Status: Phase 5 — Academic Calendar & Schedule Management.** The foundation
+**Status: Phase 6 expansion — Bottom-Up Learning System.** The foundation
 (Phase 1), the working dashboard (Phase 2), full course management (Phase 3),
-the Assignment Tracker (Phase 4), and now the Academic Calendar and Weekly
-Schedule: seven calendar views, colour-coded calendars, drag-and-drop, repeating
-classes and events, time blocking with a scheduling assistant, a daily planner
-with focus mode, a guided weekly planning center, conflict detection, clinical
-rotations with logged hours, a semester timeline, .ics import/export and
-in-app reminders. The Study Center, Exam Planner, Goals and Automation pages
-are still read-only previews.
+the Assignment Tracker (Phase 4), the Academic Calendar and Weekly Schedule
+(Phase 5), and now a working Study Center built for comprehension before
+memorization: concepts organised from foundational terminology up to clinical
+application, an interactive concept map with prerequisites, concept
+workspaces with nursing templates, mastery levels you set yourself, practice
+questions with knowledge-gap tracking, a question inbox, learning modes and
+exam preparation. The Exam Planner, Goals and Automation pages are still
+read-only previews.
 
 ## Run it
 
@@ -289,6 +290,105 @@ shifts and links to the calendar and planner; the assignment panel shows
 planned vs actual study time and asks before an official due date changes;
 term forms gain an add/drop deadline.
 
+## What Phase 6 adds — the bottom-up learning system
+
+This covers sections 12–22 of the Phase 6 brief (the "expansion"). Sections
+1–11 of Phase 6 were not received; the Study Center here is a working first
+version that a fuller Study Center and Exam Prep Center can build on.
+
+**Study Center** (`/study`), with six tabs: Learn, Concept map, Question
+inbox, Practice & gaps, Exam prep and Progress.
+
+* **Learning architecture.** Course → unit or module → seven levels, always in
+  this order: foundational terminology, individual concepts, mechanisms &
+  processes, concept relationships, integrated understanding, clinical
+  application, knowledge assessment. Breadcrumbs show where you are; the app
+  remembers your course, unit, the last concept you opened and which sections
+  were open.
+* **Knowledge dependency map.** Each concept lists the concepts it builds on
+  (prerequisites) and related concepts (both ways). The map lays foundations
+  on the left and application on the right, with arrows from foundation to
+  what builds on it. Every concept is a button: selecting one highlights what
+  it rests on and what builds on it, marks missing foundations and concepts
+  you flagged as confusing, and opens a detail panel. A recommended learning
+  sequence orders every concept after its foundations; loops are refused when
+  you link, and any found in older data are named.
+* **Struggling → step back.** "I'm struggling with this", or two of your last
+  three practice answers wrong, switches the concept to a review of its
+  foundations (weakest first) instead of repeating the advanced material.
+  Recommendations do the same.
+* **Concept workspace** (`/study/concept/:id`). Short, foldable sections:
+  definition, terminology (linked terms with their definitions one click
+  away), foundational knowledge, how it works, why it works, step-by-step
+  mechanism, related concepts, visual explanation, real-world examples,
+  clinical applications, misconceptions, personal notes and practice
+  questions. Add, reorder, hide and remove sections; save
+  any layout as your own template. Terms from the course that appear in a
+  section are listed under it with their definitions.
+* **Nursing templates** (customizable): disease process (normal anatomy and
+  physiology first, then pathophysiology … complications), pharmacology
+  (classification, relevant A&P, mechanism of action … patient education) and
+  clinical skill (purpose, foundations, equipment … documentation, with a
+  rationale section). Switching template keeps everything you wrote.
+* **Mastery levels**: Not introduced, Introduced, Recognizing, Understanding,
+  Connecting, Applying, Mastered. Tracked separately from assignment
+  completion and study time. It changes only by your self-assessment,
+  understanding you demonstrated, or a practice suggestion you accept.
+  Finishing a study or focus session never changes it, practice alone can
+  never mark a concept Mastered, and choosing Mastered asks you to confirm.
+  Every change is kept in a history.
+* **Gap detection.** After a wrong practice answer you name what made it hard:
+  missing terminology, missing foundational knowledge, misunderstood
+  mechanism, difficulty connecting concepts, difficulty applying knowledge,
+  memory or recall, or misinterpreted question. Practice & gaps groups the
+  last 30 days by difficulty and links to a targeted review that opens the
+  right sections (for missing foundations, the foundation itself).
+* **Question & curiosity inbox.** Question, course, related concept, where it
+  came up (lecture, reading, clinical, independent), priority, answer,
+  supporting references and status (open, researching, answered). Unanswered
+  questions appear in your recommended study sessions.
+* **Learning modes**: bottom-up (the default), top-down overview, sequential,
+  concept map, clinical application, quick review and exam preparation. Each
+  course can use its own mode; the mode changes the order of concepts and
+  sections and what is shown.
+* **Cognitive load.** At most three study suggestions at once (adjustable in
+  Settings → Study Center); sections fold away; advanced sections in
+  bottom-up mode wait behind "Show them now" until the basics are understood;
+  "Hide nonessential sections" and quick review show only the core.
+* **Materials.** Link documents you already have, or upload slides, textbook
+  chapters, study guides or notes (stored on this device), with where in them
+  ("Chapter 4, pp. 110–118"). "Import terms" copies "Term: definition" lines
+  from your own pasted material word for word, requires a citation, marks
+  them "From source", and links rather than duplicates terms you already have.
+* **Where text comes from** is always shown: "Your notes", "From source" (with
+  the citation) or "AI-generated — check it". Editing source text turns it
+  into your notes and keeps the citation.
+* **Exam prep.** Each upcoming exam lists the concepts it covers (linked ones,
+  plus the concepts in its unit), weakest first and in foundation order, with
+  a progress bar and "Schedule prep".
+* **Progress.** Concepts by mastery and level, concepts that moved up this
+  week, practice accuracy over 30 days, the difficulties you named, open
+  questions and time studied on concepts.
+
+**Connected to the rest of the app.** "Study in focus mode" starts a focus
+session linked to the concept (the focus view shows the concept and reminds
+you that finishing does not change mastery); "Schedule review" creates a time
+block linked to the concept, which the block dialog shows; the dashboard has a
+"Study next" section; each course page has "Study concepts"; the assignment
+panel has "Related concepts"; exams on the calendar have "Review concepts";
+Settings has a Study Center section (default mode, number of suggestions,
+your templates) and lists AI learning support as not configured. Sample data
+includes a small bottom-up example in HSC 201 › Cells (five concepts with
+short standard definitions, one practice question and one open question).
+
+**AI processing is not set up.** `integrations/registry.ts` defines a
+`LearningAiAdapter` contract for terminology extraction, concept
+identification, suggested prerequisites, step-by-step explanations, practice
+question generation and gap identification, with the rule that anything it
+returns is saved as `origin: 'ai'` with its sources and never overwrites your
+own or source text. No provider is connected, nothing is generated, and no
+material leaves the device.
+
 ## Architecture
 
 ```
@@ -304,9 +404,16 @@ src/
     demoData.ts      Removable sample data (isDemo = 1)
   integrations/      LMS adapter contract + honest status registry
   lib/conflicts.ts   Recurrence expansion + overlap detection (reports only)
+  lib/learning.ts    Phase 6: levels, mastery, templates, modes, dependency
+                     graph, gaps, recommendations, term extraction, map layout
+  db/learningActions.ts  Phase 6: concepts, sections, links, mastery,
+                     materials, practice and the question inbox
+  components/study/  Phase 6: Learn, Concept map, inbox, practice, exam prep,
+                     progress, linked-concepts and shared forms
   modules/registry.ts  Module list: route, icon, purpose, tables, planned features
   components/        App shell, UI kit, reusable RecordManager
-  pages/             Dashboard, Settings, generic ModulePage, NotFound
+  pages/             Dashboard, Settings, Study, ConceptWorkspace, generic
+                     ModulePage, NotFound (and one page per built module)
   state/             Preferences (optimistic, live) and toast messages
 ```
 
@@ -329,7 +436,13 @@ to avoid duplicates) and achievements; from schema version 4: recurrenceRules
 (repeating assignments, with the occurrences you deleted on purpose) and
 taskTemplates (your own step lists); from schema version 5: calendars (your
 own calendars), clinicalRotations, clinicalLogs (hours you completed) and
-weeklyPlans (goals and planning steps per week) — plus preferences and drafts.
+weeklyPlans (goals and planning steps per week); from schema version 6:
+concepts (sections, prerequisites, related concepts, mastery and its
+history), conceptMaterials (documents linked to a concept, with location),
+practiceQuestions (with each attempt and the difficulty you named) and
+learningQuestions (the question inbox) — plus preferences and drafts.
+Version 6 also adds `conceptIds` to assignments and exams and `conceptId` to
+study sessions.
 Version 5 also adds event repetition and per-occurrence changes, class format,
 building/room, travel and prep time, time-block types, reminder keys and the
 term add/drop deadline. Version 4
@@ -372,7 +485,8 @@ detects conflicts. None of them change a commitment — deciding is left to you.
 `integrations/registry.ts` defines the `LmsAdapter` contract for Brightspace,
 Canvas and Blackboard, and `CalendarSyncAdapter` for Google Calendar and
 Outlook. **None are connected or functional yet**; the app says so in
-Settings → Connections. Working data tools: JSON backup/restore and .ics
+Settings → Connections. `LearningAiAdapter` (Phase 6) describes AI help for
+the Study Center; it is not configured either. Working data tools: JSON backup/restore and .ics
 import/export (`lib/ics.ts`). CSV and Excel import are planned.
 
 ### Security & privacy
@@ -396,7 +510,20 @@ pick the new table up automatically.
 
 ## Tests
 
-* `npm test` — 138 unit tests. Phase 5: recurrence (weekly, every other
+* `npm test` — 171 unit tests. Phase 6: templates and custom templates,
+  section order and progressive reveal per learning mode, the dependency
+  graph (foundations, dependents, loops refused, learning sequence, missing
+  foundations, readiness), gap summaries, struggle review that steps back to
+  foundations, practice suggestions that never reach Mastered, capped and
+  de-duplicated recommendations (including open questions and exams), term
+  extraction that copies source text exactly, learning analytics, the map
+  layout, and database actions — concepts with duplicate refusal and the
+  patient-information guard, template switching that keeps your text,
+  section editing that keeps citations, prerequisite cycles refused, two-way
+  related links, mastery history, deleting a concept and every link to it,
+  materials, term import with citations and no duplicates, practice attempts
+  and classification, the question inbox, and a schema v5 → v6 upgrade that
+  keeps existing data. Phase 5: recurrence (weekly, every other
   week, monthly, until/count), per-occurrence overrides, class sessions
   within term dates skipping breaks and holidays, one-day exceptions, layout
   of overlapping items, free-time windows with breaks and travel, study
@@ -430,7 +557,20 @@ pick the new table up automatically.
   zero, drop-lowest), priority scoring and overrides, day building with
   overnight shifts and exceptions, week summary, forecast, routine periods,
   focus timer, grade recording and routine pause/reschedule.
-* `npm run test:e2e` — 142 browser checks. Phase 5: all seven calendar
+* `npm run test:e2e` — 163 browser checks. Phase 6: the Study Center with
+  bottom-up as the default, concepts added level by level starting at "Not
+  introduced", prerequisites and refused loops, advanced sections held back
+  then revealed, a section saved as source text only with a citation and kept
+  after reload, custom sections added/hidden/restored, mastery unchanged by a
+  focus session and Mastered asking first, a wrong answer classified and
+  driving a targeted review of the foundation, "I'm struggling" stepping
+  back, the question inbox (answer required, references saved), term import
+  with citation and no duplicates, the concept map and learning sequence,
+  per-course learning modes and quick review, exam prep and progress, honest
+  AI status, deleting a concept and its links, the dashboard, course page,
+  assignment panel and calendar integrations, axe scans of every tab and the
+  workspace, no console errors, and no sideways scrolling at all four widths.
+  Phase 5: all seven calendar
   views and navigation with axe scans, hiding a calendar (remembered after
   reload), creating a weekly event and changing one occurrence only, deleting
   a series, dragging a study block to a new time with the deadline unchanged,
@@ -468,7 +608,22 @@ pick the new table up automatically.
   archive/undo, delete confirmation, sample data, backup → erase → restore,
   and focus mode.
 
-## Known limitations (Phase 5)
+## Known limitations (Phase 6)
+
+* Sections 1–11 of the Phase 6 brief were not received; this release builds
+  sections 12–22 inside a working Study Center. The Exam Planner page
+  (`/exams`) is still a preview; exam preparation lives in Study Center →
+  Exam prep.
+* AI processing is not configured: nothing is extracted, explained or
+  generated automatically. "Import terms" only copies "Term: definition"
+  lines you paste from your own material.
+* Uploaded files are stored and linked, but their contents are not read; link
+  the page or slide range yourself.
+* The concept map is laid out automatically by level and order; you cannot
+  drag nodes. Very large courses scroll inside the map, and the learning
+  sequence list beneath it carries the same information.
+* Mastery is self-reported by design; the app suggests changes from practice
+  but never decides for you.
 
 * Reminders appear only in the app while it is open; nothing reaches a phone,
   email or desktop.
@@ -491,7 +646,9 @@ pick the new table up automatically.
   Resources, syllabus import.
 * **Phase 4** ✓ Assignment & deadline management.
 * **Phase 5** ✓ Academic calendar & schedule management.
-* **Next** — Study Center and Exam Planner pages; phone/email/desktop
+* **Phase 6 expansion** ✓ Bottom-up learning system in the Study Center.
+* **Next** — the rest of Phase 6 (sections 1–11, once received) and a full
+  Exam Planner page; AI learning support (needs a configured provider); phone/email/desktop
   notifications (needs a notification service); live Google/Outlook sync
   (needs OAuth and API setup); CSV/Excel import; OCR for scanned syllabi; Goals, Automation Center, academic reset mode, LMS
   connectors (each only after it is built and tested).

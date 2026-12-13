@@ -31,6 +31,10 @@ import { Link } from 'react-router-dom';
 import { usePreferences } from '../../state/PreferencesContext';
 import { Badge, Button, Collapsible, Notice, ProgressBar, Segmented, Tile } from '../ui';
 import { STATUS_LABEL, useDashboard, type ModalSpec } from './context';
+import { useLearningData } from '../../hooks/useLearningData';
+import { useNow } from '../../hooks/useCalendarData';
+import { isSolid } from '../../lib/learning';
+import { RecommendationList } from '../study/Learn';
 
 export const WIDGET_TITLES: Record<WidgetId, string> = {
   priorities: 'Today’s priorities',
@@ -42,6 +46,7 @@ export const WIDGET_TITLES: Record<WidgetId, string> = {
   week: 'This week',
   forecast: 'Workload outlook',
   routines: 'Routines',
+  learning: 'Study next',
 };
 
 /* ───────────────────────── Shared bits ───────────────────────── */
@@ -887,6 +892,32 @@ export function RoutinesWidget() {
   );
 }
 
+/* ───────────────────────── Learning (Phase 6) ───────────────────────── */
+
+function LearningWidget() {
+  const data = useLearningData();
+  const { prefs } = usePreferences();
+  const now = useNow();
+  if (!data) return null;
+  if (!data.concepts.length && !data.questions.length)
+    return (
+      <Empty action={<Link className="btn btn-secondary btn-sm" to="/study">Open the Study Center</Link>}>
+        Build understanding from the foundations up. Add the terms and concepts for a unit, and what to study next will show here.
+      </Empty>
+    );
+  const solid = data.concepts.filter(isSolid).length;
+  const open = data.questions.filter((q) => q.status !== 'answered').length;
+  return (
+    <div className="stack-sm">
+      <RecommendationList data={data} limit={prefs.learning.maxRecommendations} now={now} />
+      <p className="small muted">
+        {solid} of {data.concepts.length} concepts understood or better{open ? ` · ${open} open question${open === 1 ? '' : 's'}` : ''}.{' '}
+        <Link to="/study">Study Center</Link>
+      </p>
+    </div>
+  );
+}
+
 /* ───────────────────────── Registry ───────────────────────── */
 
 export const WIDGETS: Record<WidgetId, () => ReactNode> = {
@@ -899,5 +930,6 @@ export const WIDGETS: Record<WidgetId, () => ReactNode> = {
   week: WeekWidget,
   forecast: ForecastWidget,
   routines: RoutinesWidget,
+  learning: LearningWidget,
 };
 

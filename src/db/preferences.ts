@@ -1,14 +1,14 @@
 import { db } from './database';
 import { nowISO } from './repository';
-import type { AssignmentsUIPrefs, CalendarUIPrefs, DashboardPrefs, PlanningPrefs, ReminderKind, UserPreferences, WidgetId } from './schema';
+import type { AssignmentsUIPrefs, CalendarUIPrefs, LearningPrefs, DashboardPrefs, PlanningPrefs, ReminderKind, UserPreferences, WidgetId } from './schema';
 
-export const ALL_WIDGETS: WidgetId[] = ['priorities', 'schedule', 'assignments', 'overview', 'courses', 'quickActions', 'week', 'forecast', 'routines'];
+export const ALL_WIDGETS: WidgetId[] = ['priorities', 'schedule', 'assignments', 'overview', 'courses', 'quickActions', 'week', 'forecast', 'routines', 'learning'];
 
 /** Preset dashboard views: which widgets each one shows. */
 export const VIEW_PRESETS: Record<Exclude<DashboardPrefs['view'], 'custom'>, { label: string; description: string; shows: WidgetId[] }> = {
   complete: { label: 'Complete', description: 'Every section, in your order.', shows: ALL_WIDGETS },
   today: { label: 'Today', description: 'Just what today needs: priorities, schedule, deadlines and quick actions.', shows: ['priorities', 'schedule', 'assignments', 'quickActions'] },
-  planning: { label: 'Planning', description: 'Looking ahead: the week, workload, courses and routines.', shows: ['overview', 'week', 'forecast', 'courses', 'routines', 'assignments'] },
+  planning: { label: 'Planning', description: 'Looking ahead: the week, workload, courses and routines.', shows: ['overview', 'week', 'forecast', 'courses', 'routines', 'assignments', 'learning'] },
 };
 
 export function defaultDashboard(): DashboardPrefs {
@@ -68,7 +68,13 @@ export function defaultPreferences(): UserPreferences {
     hideCompleted: false,
     assignmentsUI: defaultAssignmentsUI(),
     calendarUI: defaultCalendarUI(),
+    learning: defaultLearning(),
   };
+}
+
+/** Bottom-up learning is the default; a course can use a different mode. */
+export function defaultLearning(): LearningPrefs {
+  return { mode: 'bottom_up', courseModes: {}, hideNonessential: false, maxRecommendations: 3, courseId: null, unitId: null, lastConceptId: null, openSections: {}, customTemplates: [] };
 }
 
 export function defaultPlanning(): PlanningPrefs {
@@ -109,6 +115,7 @@ export function normalizePreferences(stored: Partial<UserPreferences> | undefine
     dashboard: normalizeDashboard(stored.dashboard),
     focusSession: stored.focusSession ?? null,
     calendarUI: { ...defaultCalendarUI(), ...(stored.calendarUI ?? {}) },
+    learning: { ...defaultLearning(), ...(stored.learning ?? {}) },
     assignmentsUI: { ...defaultAssignmentsUI(), ...(stored.assignmentsUI ?? {}), filters: { ...defaultAssignmentsUI().filters, ...(stored.assignmentsUI?.filters ?? {}) } },
   };
 }
@@ -144,6 +151,7 @@ export async function updatePreferences(patch: Partial<Omit<UserPreferences, 'id
       ...patch,
       reminders: { ...current.reminders, ...(patch.reminders ?? {}) },
       collapsed: { ...current.collapsed, ...(patch.collapsed ?? {}) },
+      learning: { ...current.learning, ...(patch.learning ?? {}) },
       updatedAt: nowISO(),
     });
     await db.preferences.put(next);

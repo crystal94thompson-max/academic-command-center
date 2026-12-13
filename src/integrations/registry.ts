@@ -75,3 +75,36 @@ export const CALENDAR_SYNC_PROVIDERS: (ProviderInfo & { needs: string })[] = [
 
 /** Live sync is enabled only when a provider is implemented and configured. */
 export const calendarSyncEnabled = (id: string) => CALENDAR_SYNC_PROVIDERS.find((p) => p.id === id)?.status === 'available';
+
+/**
+ * AI learning support (Phase 6). Only the contract exists. No AI service is
+ * configured, so nothing in the Study Center is generated: every definition,
+ * explanation and question is either yours or copied from a source you cite.
+ *
+ * When a provider is added, everything it returns must be saved with
+ * `origin: 'ai'` and the source references it worked from, shown as
+ * "AI-generated — check it", and never overwrite your own or source text.
+ */
+export interface LearningAiAdapter {
+  id: string;
+  /** Terms and their definitions found in a document you uploaded, with locations. */
+  extractTerminology(documentId: string): Promise<{ term: string; definition: string; location?: string }[]>;
+  /** Concepts a document covers, with the passages they come from. */
+  identifyConcepts(documentId: string): Promise<{ title: string; level: string; location?: string }[]>;
+  /** Suggested prerequisites for you to accept or reject; never applied automatically. */
+  suggestPrerequisites(conceptId: string): Promise<{ prerequisiteTitle: string; reason: string }[]>;
+  explainStepByStep(conceptId: string): Promise<{ steps: string[]; sources: string[] }>;
+  generatePracticeQuestions(conceptId: string): Promise<{ prompt: string; answer: string; rationale: string; sources: string[] }[]>;
+  identifyGaps(conceptId: string): Promise<{ gap: string; evidence: string }[]>;
+}
+
+export const LEARNING_AI: ProviderInfo = {
+  id: 'learning-ai',
+  name: 'AI learning support',
+  kind: 'import',
+  status: 'planned',
+  description: 'Terminology extraction, concept identification, suggested prerequisites, step-by-step explanations, practice questions and gap identification from your uploaded materials. Not configured: nothing is generated, and no material leaves this device.',
+};
+
+/** False until an AI provider is implemented and configured. */
+export const learningAiEnabled = () => false;

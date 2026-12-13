@@ -1,5 +1,5 @@
 /**
- * End-to-end checks for Phases 1–5: navigation, responsiveness, accessibility
+ * End-to-end checks for Phases 1–6: navigation, responsiveness, accessibility
  * (axe-core, WCAG 2.1 AA), keyboard use and data persistence.
  *
  * Usage: npm run build && npm run preview (in another terminal) && npm run test:e2e
@@ -370,9 +370,9 @@ const widgetTitles = (page) => page.locator('.widget > .collapsible-head .h').al
   await page.getByRole('button', { name: 'Explore with sample data' }).click();
   await page.getByText('Suggested main focus').waitFor();
 
-  await test('all nine sections show in the default order', async () => {
+  await test('all ten sections show in the default order', async () => {
     const t = await widgetTitles(page);
-    assert(JSON.stringify(t) === JSON.stringify(['Today’s priorities', 'Today’s schedule', 'Upcoming assignments', 'Academic overview', 'Your courses', 'Quick actions', 'This week', 'Workload outlook', 'Routines']), t.join(', '));
+    assert(JSON.stringify(t) === JSON.stringify(['Today’s priorities', 'Today’s schedule', 'Upcoming assignments', 'Academic overview', 'Your courses', 'Quick actions', 'This week', 'Workload outlook', 'Routines', 'Study next']), t.join(', '));
   });
   await test('priorities: one main focus, at most three more, past-due work first, with reasons', async () => {
     const r = region(page, 'Today’s priorities');
@@ -561,7 +561,7 @@ const widgetTitles = (page) => page.locator('.widget > .collapsible-head .h').al
     await page.getByRole('button', { name: 'Customize' }).click();
     await d.getByRole('button', { name: 'Reset layout' }).click();
     await d.getByRole('button', { name: 'Done' }).click();
-    assert((await widgetTitles(page)).length === 9, 'reset did not restore all sections');
+    assert((await widgetTitles(page)).length === 10, 'reset did not restore all sections');
   });
   await test('course colour and collapsed course cards are remembered', async () => {
     const card = region(page, 'HSC 201 · Anatomy & Physiology I (sample)');
@@ -1514,6 +1514,326 @@ for (const [name, viewport] of VIEWPORTS) {
       await page.waitForTimeout(150);
       await noHorizontalScroll(page, `schedule ${t}`);
       if (name !== 'tablet' && (t === 'today' || t === 'week')) await page.screenshot({ path: path.join(SHOTS, `p5-schedule-${t}-${name}.png`), fullPage: true });
+    }
+  });
+  await ctx.close();
+}
+
+console.log('\nPhase 6 · Study Center (bottom-up learning)');
+{
+  const { ctx, page, errors } = await freshContext();
+  await page.getByRole('button', { name: 'Explore with sample data' }).click();
+  await page.getByText('Suggested main focus').waitFor();
+  const modal = () => page.locator('dialog.modal[open]');
+  const addConcept = async (name, level, extra = {}) => {
+    await page.goto(`${BASE}/#/study`);
+    await page.getByRole('heading', { level: 1, name: 'Study Center' }).waitFor();
+    await page.getByRole('button', { name: 'Add a concept' }).first().click();
+    await modal().getByLabel(/^Name/).fill(name);
+    await pickOption(modal().getByLabel('Level'), level);
+    if (extra.template) await pickOption(modal().getByLabel('Template'), extra.template);
+    if (extra.definition) await modal().getByLabel('Definition, in your own words').fill(extra.definition);
+    await modal().getByRole('button', { name: 'Add concept' }).click();
+    await modal().waitFor({ state: 'detached' });
+  };
+  const open = async (name) => {
+    const id = (await readTable(page, 'concepts')).find((c) => c.title === name).id;
+    await page.goto(`${BASE}/#/study/concept/${id}`);
+    await page.getByRole('heading', { level: 1, name }).waitFor();
+    return id;
+  };
+
+  await test('study center opens on Learn with bottom-up as the default mode', async () => {
+    await page.goto(`${BASE}/#/study`);
+    await page.getByRole('heading', { level: 1, name: 'Study Center' }).waitFor();
+    await page.getByRole('group', { name: 'Study Center section' }).getByRole('button', { name: 'Learn' }).waitFor();
+    const mode = await page.getByLabel('Learning mode for this course').locator('option:checked').innerText();
+    assert(/Your default \(Bottom-up\)/.test(mode), `mode: ${mode}`);
+    // Sample data includes a small, bottom-up example in HSC 201 › Cells.
+    const ladder = page.getByRole('list', { name: 'Learning levels, from foundations up' });
+    await ladder.getByRole('link', { name: 'Selectively permeable membrane' }).waitFor();
+    await page.locator('.rec').first().waitFor();
+    assert((await page.locator('.rec').count()) <= 3, 'more than 3 recommendations shown at once');
+    await axe(page, 'Study Center learn');
+  });
+
+  await test('concepts are added from terminology up and start as “Not introduced”', async () => {
+    await addConcept('Osmosis (e2e)', 'Foundational terminology', { definition: 'Movement of water across a semipermeable membrane.' });
+    await addConcept('Fluid balance (e2e)', 'Mechanisms');
+    await addConcept('Heart failure (e2e)', 'Integrated understanding', { template: 'Disease process' });
+    const cs = await readTable(page, 'concepts');
+    const hf = cs.find((c) => c.title === 'Heart failure (e2e)');
+    assert(hf && hf.mastery === 'not_introduced', 'mastery should start at not introduced');
+    assert(hf.sections.some((s) => s.title === 'Pathophysiology') && hf.sections.some((s) => s.title === 'Normal anatomy'), 'disease template sections missing');
+    await page.goto(`${BASE}/#/study`);
+    const ladder = page.getByRole('list', { name: 'Learning levels, from foundations up' });
+    const levels = await ladder.locator('.collapsible-toggle .h').allInnerTexts();
+    assert(levels[0].includes('Foundational terminology') && levels[6].includes('Knowledge assessment'), `levels: ${levels.join(' | ')}`);
+    await ladder.getByRole('link', { name: 'Osmosis (e2e)' }).waitFor();
+    await axe(page, 'Study Center with concepts');
+  });
+
+  await test('prerequisites link foundations, and loops are refused', async () => {
+    await open('Fluid balance (e2e)');
+    const termsSection = page.locator('#section-terminology');
+    if (!(await termsSection.locator('.section-body').isVisible())) await termsSection.locator('.collapsible-toggle').click();
+    await pickOption(termsSection.getByLabel('Link a term'), 'Osmosis (e2e)');
+    await termsSection.getByRole('button', { name: 'Link' }).click();
+    await termsSection.getByText('Movement of water across a semipermeable membrane.').waitFor();
+    await open('Heart failure (e2e)');
+    const found = page.locator('#section-anatomy');
+    if (!(await found.locator('.section-body').isVisible())) await found.locator('.collapsible-toggle').click();
+    await pickOption(found.getByLabel('Add a foundation'), 'Fluid balance (e2e)');
+    await found.getByRole('button', { name: 'Link' }).click();
+    await found.locator('.chip', { hasText: 'Fluid balance (e2e)' }).waitFor();
+    // Fluid balance cannot now build on Heart failure: it is not even offered.
+    await open('Fluid balance (e2e)');
+    const fb = page.locator('#section-foundations');
+    if (!(await fb.locator('.section-body').isVisible())) await fb.locator('.collapsible-toggle').click();
+    const offered = await fb.getByLabel('Add a foundation').locator('option').allInnerTexts().catch(() => []);
+    assert(!offered.some((o) => o.includes('Heart failure')), 'a loop was offered');
+  });
+
+  await test('advanced sections wait until the basics are understood, then can be revealed', async () => {
+    await open('Heart failure (e2e)');
+    await page.getByText(/more advanced sections/).waitFor();
+    assert((await page.locator('#section-interventions').count()) === 0, 'advanced section shown too early');
+    await page.getByRole('button', { name: 'Show them now' }).click();
+    await page.locator('#section-interventions').waitFor();
+  });
+
+  await test('sections can be written, marked as source text with a citation, and are remembered', async () => {
+    await open('Heart failure (e2e)');
+    const def = page.locator('#section-definition');
+    if (!(await def.locator('.section-body').isVisible())) await def.locator('.collapsible-toggle').click();
+    await def.getByRole('button', { name: /Write|Edit/ }).click();
+    await def.getByRole('textbox', { name: 'Definition' }).fill('The heart cannot pump enough blood to meet the body’s needs.');
+    await def.getByLabel('Copied word-for-word from a source').check();
+    await def.getByRole('button', { name: 'Save section' }).click();
+    await def.getByText('Say where this text comes from').waitFor();
+    await def.getByLabel(/^Source/).fill('Med-surg textbook, ch. 24');
+    await def.getByRole('button', { name: 'Save section' }).click();
+    await def.getByText('From source').waitFor();
+    await def.getByText('Source: Med-surg textbook, ch. 24').waitFor();
+    await page.reload();
+    await page.locator('#section-definition').getByText('The heart cannot pump enough blood').waitFor();
+    await axe(page, 'Concept workspace');
+  });
+
+  await test('a custom section can be added, moved and hidden', async () => {
+    await page.getByRole('button', { name: 'Add a section' }).click();
+    await modal().getByLabel(/^Title/).fill('Memory hooks (e2e)');
+    await modal().getByRole('button', { name: 'Add section' }).click();
+    const sec = page.locator('.section-card', { hasText: 'Memory hooks (e2e)' });
+    await sec.waitFor();
+    if (!(await sec.locator('.section-body').isVisible())) await sec.locator('.collapsible-toggle').click();
+    await sec.getByRole('button', { name: /^Hide/ }).click();
+    await page.locator('.section-card', { hasText: 'Memory hooks (e2e)' }).waitFor({ state: 'detached' });
+    await page.getByText(/1 hidden section/).click();
+    await page.locator('.hidden-sections').getByRole('button', { name: 'Show' }).click();
+    await page.locator('.section-card', { hasText: 'Memory hooks (e2e)' }).waitFor();
+  });
+
+  await test('mastery is set by you, never by finishing a study session, and Mastered asks first', async () => {
+    const id = await open('Fluid balance (e2e)');
+    await page.getByRole('button', { name: 'Study in focus mode' }).click();
+    await page.getByRole('heading', { name: 'Study timer' }).waitFor();
+    await page.getByRole('button', { name: 'Finish & log time' }).click();
+    await page.waitForTimeout(300);
+    assert((await readTable(page, 'concepts')).find((c) => c.id === id).mastery === 'not_introduced', 'a study session changed mastery');
+    const sess = (await readTable(page, 'studySessions')).find((s) => s.conceptId === id);
+    assert(sess, 'the focus session was not linked to the concept');
+    await page.goto(`${BASE}/#/study/concept/${id}`);
+    await page.getByRole('heading', { level: 1, name: 'Fluid balance (e2e)' }).waitFor();
+    await pickOption(page.getByLabel('Where you are now'), 'Mastered');
+    await page.getByRole('button', { name: 'Save mastery' }).click();
+    await modal().getByRole('button', { name: 'Not yet' }).click();
+    assert((await readTable(page, 'concepts')).find((c) => c.id === id).mastery === 'not_introduced', 'mastered without confirming');
+    await pickOption(page.getByLabel('Where you are now'), 'Understanding');
+    await page.getByRole('button', { name: 'Save mastery' }).click();
+    await page.locator('.concept-badges').getByText('Understanding').waitFor();
+    const c = (await readTable(page, 'concepts')).find((x) => x.id === id);
+    assert(c.masteryHistory.length === 1 && c.masteryHistory[0].via === 'self', 'history not recorded');
+  });
+
+  await test('practice: wrong answers are classified, and the gap drives targeted review', async () => {
+    await open('Heart failure (e2e)');
+    const pr = page.locator('#section-practice');
+    if (!(await pr.locator('.section-body').isVisible())) await pr.locator('.collapsible-toggle').click();
+    await pr.getByRole('button', { name: 'Add a practice question' }).click();
+    await modal().getByLabel(/^Question/).fill('Why does left-sided failure cause crackles? (e2e)');
+    await modal().getByLabel(/^Answer/).fill('Blood backs up into the pulmonary circulation and fluid moves into the alveoli.');
+    await modal().getByRole('button', { name: 'Add question' }).click();
+    await modal().waitFor({ state: 'detached' });
+    const card = pr.locator('.practice-card');
+    await card.getByRole('button', { name: 'Show answer' }).click();
+    await card.getByRole('button', { name: 'I got it wrong' }).click();
+    await card.getByRole('radio', { name: 'Missing foundational knowledge' }).check();
+    await card.getByRole('button', { name: 'Save reason' }).click();
+    await page.waitForTimeout(200);
+    const q = (await readTable(page, 'practiceQuestions')).find((x) => x.prompt.includes('(e2e)'));
+    assert(q.attempts.length === 1 && q.attempts[0].gap === 'foundation', 'gap not recorded');
+    await page.goto(`${BASE}/#/study?tab=practice`);
+    const gap = page.locator('.gap-item', { hasText: 'Missing foundational knowledge' });
+    await gap.waitFor();
+    // Bottom-up: review the missing foundation, not the advanced concept again.
+    await gap.getByRole('link', { name: /Review “Osmosis \(e2e\)”|Review “Fluid balance \(e2e\)”/ }).waitFor();
+    await axe(page, 'Practice & gaps');
+  });
+
+  await test('“I’m struggling” points back to the foundations underneath', async () => {
+    await open('Heart failure (e2e)');
+    await page.getByRole('button', { name: 'I’m struggling with this' }).click();
+    const card = page.getByRole('region', { name: 'Finding this hard?' });
+    await card.getByText('Review these foundations first').waitFor();
+    await card.getByRole('link', { name: 'Osmosis (e2e)' }).waitFor();
+    await page.goto(`${BASE}/#/study`);
+    await page.locator('.rec', { hasText: /Review “Osmosis \(e2e\)” first/ }).waitFor();
+  });
+
+  await test('question inbox: capture, answer with references, and it leaves recommendations', async () => {
+    await page.goto(`${BASE}/#/study?tab=questions`);
+    await page.getByRole('button', { name: 'Add a question' }).click();
+    await modal().getByLabel(/^Your question/).fill('Why do loop diuretics cause hypokalemia? (e2e)');
+    await pickOption(modal().getByLabel('Where it came up'), 'Clinical');
+    await pickOption(modal().getByLabel('Priority'), 'High');
+    await modal().getByRole('button', { name: 'Add question' }).click();
+    const item = page.locator('.question-item', { hasText: 'loop diuretics' });
+    await item.waitFor();
+    await item.getByRole('button', { name: 'Answer' }).click();
+    await item.getByRole('button', { name: 'Mark answered' }).click();
+    await item.getByText('Write the answer before marking it answered.').waitFor();
+    await item.getByLabel('Answer').fill('More sodium reaches the distal tubule, where it is exchanged for potassium.');
+    await item.getByLabel('Supporting references').fill('Pharmacology text, ch. 30');
+    await item.getByRole('button', { name: 'Mark answered' }).click();
+    await page.locator('.question-item', { hasText: 'loop diuretics' }).waitFor({ state: 'detached' });
+    const saved = (await readTable(page, 'learningQuestions')).find((x) => x.question.includes('(e2e)'));
+    assert(saved.status === 'answered' && saved.references[0] === 'Pharmacology text, ch. 30' && saved.capturedIn === 'clinical', 'answer not saved');
+    await axe(page, 'Question inbox');
+  });
+
+  await test('importing terms copies definitions exactly, keeps the citation and never duplicates', async () => {
+    await open('Fluid balance (e2e)');
+    const t = page.locator('#section-terminology');
+    if (!(await t.locator('.section-body').isVisible())) await t.locator('.collapsible-toggle').click();
+    await t.getByRole('button', { name: 'Import terms from your notes' }).click();
+    await modal().getByLabel('Text to import').fill('Osmosis (e2e): already here\nTonicity (e2e): the ability of a solution to change cell volume\nLecture at 10:30: bring textbook');
+    await modal().getByText('Found 2 terms').waitFor();
+    await modal().getByRole('button', { name: /^Import 2 terms/ }).click();
+    await modal().getByText(/Say where these terms come from/).waitFor();
+    await modal().getByLabel(/^Where it comes from/).fill('Week 2 glossary');
+    await modal().getByRole('button', { name: /^Import 2 terms/ }).click();
+    await modal().waitFor({ state: 'detached' });
+    const cs = await readTable(page, 'concepts');
+    assert(cs.filter((c) => c.title === 'Osmosis (e2e)').length === 1, 'duplicate term created');
+    const ton = cs.find((c) => c.title === 'Tonicity (e2e)');
+    const def = ton.sections.find((s) => s.key === 'definition');
+    assert(def.body === 'the ability of a solution to change cell volume' && def.origin === 'source' && def.sources[0].citation === 'Week 2 glossary', 'source text not preserved');
+  });
+
+  await test('concept map: concepts are buttons, selecting one shows foundations and the sequence', async () => {
+    await page.goto(`${BASE}/#/study?tab=map`);
+    await page.getByRole('button', { name: /Heart failure \(e2e\)/ }).first().click();
+    const detail = page.locator('.map-detail');
+    await detail.getByRole('heading', { name: 'Heart failure (e2e)' }).waitFor();
+    await detail.getByRole('button', { name: 'Fluid balance (e2e)' }).first().waitFor();
+    const seq = await page.locator('.sequence li').allInnerTexts();
+    const pos = (s) => seq.findIndex((x) => x.includes(s));
+    assert(pos('Osmosis (e2e)') < pos('Fluid balance (e2e)') && pos('Fluid balance (e2e)') < pos('Heart failure (e2e)'), `sequence: ${seq.join(' | ')}`);
+    await axe(page, 'Concept map');
+  });
+
+  await test('each course can use its own learning mode; quick review hides nonessential sections', async () => {
+    const id = await open('Heart failure (e2e)');
+    await pickOption(page.getByLabel('Learning mode for this course'), 'Quick review');
+    await page.locator('#section-pathophysiology').waitFor();
+    assert((await page.locator('#section-etiology').count()) === 0, 'nonessential section shown in quick review');
+    const prefs = (await readTable(page, 'preferences'))[0];
+    assert(prefs.learning.mode === 'bottom_up' && Object.values(prefs.learning.courseModes).includes('quick_review'), 'course mode not saved separately');
+    await pickOption(page.getByLabel('Learning mode for this course'), 'Your default');
+    await page.locator('#section-etiology').waitFor();
+    assert(id, 'no id');
+  });
+
+  await test('exam prep and progress tabs render with honest AI status', async () => {
+    await page.goto(`${BASE}/#/study?tab=exams`);
+    await page.getByRole('heading', { level: 1, name: 'Study Center' }).waitFor();
+    await axe(page, 'Exam prep');
+    await page.goto(`${BASE}/#/study?tab=progress`);
+    await page.getByText('Understood or better').waitFor();
+    await axe(page, 'Progress');
+    await page.goto(`${BASE}/#/settings#integrations`);
+    await page.locator('.list-row', { hasText: 'AI learning support' }).getByText('Not configured', { exact: true }).waitFor();
+  });
+
+  await test('deleting a concept asks first and removes every link to it', async () => {
+    const id = await open('Fluid balance (e2e)');
+    await page.getByRole('button', { name: 'Delete concept' }).click();
+    await modal().getByLabel(/Type/).fill('delete');
+    await modal().getByRole('button', { name: 'Delete concept' }).click();
+    await page.getByRole('heading', { level: 1, name: 'Study Center' }).waitFor();
+    const cs = (await readTable(page, 'concepts')).filter((c) => !c.archived);
+    assert(!cs.some((c) => c.id === id), 'not deleted');
+    assert(!cs.some((c) => c.prerequisites.includes(id) || c.related.includes(id)), 'dangling link');
+  });
+
+  await test('integrations: dashboard, course page, assignment panel and calendar link to concepts', async () => {
+    await page.goto(BASE);
+    // The earlier focus session leaves focus mode on, as it does for any session.
+    const exit = page.getByRole('button', { name: 'Exit focus mode' });
+    if (await exit.isVisible()) await exit.click();
+    const w = region(page, 'Study next');
+    await w.locator('.rec').first().waitFor();
+    await w.getByRole('link', { name: 'Study Center' }).waitFor();
+    // Course page → Study Center opens on that course.
+    const hsc = (await readTable(page, 'courses')).find((c) => c.code === 'HSC 201');
+    await page.goto(`${BASE}/#/courses/${hsc.id}`);
+    await page.getByRole('button', { name: 'Study concepts' }).click();
+    await page.getByRole('heading', { level: 1, name: 'Study Center' }).waitFor();
+    assert((await page.getByLabel('Course').first().locator('option:checked').innerText()).startsWith('HSC 201'), 'course not carried over');
+    // Assignment panel: link a concept; completing work never changes mastery.
+    await page.goto(`${BASE}/#/assignments`);
+    await page.locator('.asg-item', { hasText: 'Lab report: cell structure' }).locator('.asg-title').click();
+    const sheet = page.locator('dialog.sheet');
+    const rel = sheet.getByRole('region', { name: 'Related concepts' });
+    await rel.getByRole('button', { name: 'Choose concepts' }).click();
+    await modal().getByRole('checkbox', { name: 'Diffusion' }).check();
+    await modal().getByRole('button', { name: 'Save' }).click();
+    await rel.getByRole('link', { name: 'Diffusion' }).waitFor();
+    const a = (await readTable(page, 'assignments')).find((x) => x.title === 'Lab report: cell structure');
+    const diff = (await readTable(page, 'concepts')).find((x) => x.title === 'Diffusion');
+    assert(a.conceptIds.includes(diff.id), 'concept not linked to the assignment');
+    await page.keyboard.press('Escape');
+    // Exam on the calendar → Review concepts.
+    const exam = (await readTable(page, 'exams'))[0];
+    await page.goto(`${BASE}/#/calendar?view=agenda&date=${exam.startsAt.slice(0, 10)}`);
+    await page.locator('.agenda-item', { hasText: exam.title }).first().click();
+    await modal().getByRole('link', { name: 'Review concepts' }).click();
+    await page.locator('.card', { hasText: exam.title }).getByRole('link', { name: 'Osmosis' }).waitFor();
+    await axe(page, 'Exam prep with linked concepts');
+  });
+
+  await test('no console errors in the Study Center', async () => assert(errors.length === 0, errors.join('\n')));
+  await ctx.close();
+}
+for (const [name, viewport] of VIEWPORTS) {
+  const { ctx, page } = await freshContext(viewport);
+  await page.getByRole('button', { name: 'Explore with sample data' }).click();
+  await page.getByText('Suggested main focus').waitFor();
+  await test(`study center at ${name} ${viewport.width}px: no sideways scrolling`, async () => {
+    for (const t of ['learn', 'map', 'questions', 'practice', 'exams', 'progress']) {
+      await page.goto(`${BASE}/#/study?tab=${t}`);
+      await page.getByRole('heading', { level: 1, name: 'Study Center' }).waitFor();
+      await page.waitForTimeout(150);
+      await noHorizontalScroll(page, `study ${t}`);
+      if (name !== 'tablet' && (t === 'learn' || t === 'map')) await page.screenshot({ path: path.join(SHOTS, `p6-study-${t}-${name}.png`), fullPage: true });
+    }
+    const id = (await readTable(page, 'concepts'))[0]?.id;
+    if (id) {
+      await page.goto(`${BASE}/#/study/concept/${id}`);
+      await page.waitForTimeout(200);
+      await noHorizontalScroll(page, 'concept workspace');
+      if (name !== 'tablet') await page.screenshot({ path: path.join(SHOTS, `p6-concept-${name}.png`), fullPage: true });
     }
   });
   await ctx.close();

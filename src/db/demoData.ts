@@ -4,6 +4,8 @@ import { RELATIONS } from './relations';
 import { newId, nowISO } from './repository';
 import { ENTITY_TABLES, type BaseRecord, type EntityTable, type ID, type Recurrence } from './schema';
 import { occurrenceDates, occurrenceTitle } from '../lib/assignments';
+import { templateSections } from '../lib/learning';
+import type { Concept, ConceptLevel, MasteryLevel } from './schema';
 
 /**
  * Optional demonstration data. Everything here is fictional, generated
@@ -138,6 +140,28 @@ export async function loadDemoData() {
   const reminder = { ...base(), targetTable: 'assignments' as const, targetId: a1.id, title: 'Lab report due in 2 days', remindAt: at(1, 18), status: 'scheduled' as const };
   const doc = { ...base(), title: 'HSC 201 syllabus (sample link)', kind: 'syllabus' as const, courseId: c1.id, url: 'https://example.edu/syllabus', tags: ['syllabus'] };
 
+  // A small bottom-up example in the Cells unit. Definitions are short, standard
+  // introductory biology; everything else is left for you to fill in.
+  const concept = (title: string, level: ConceptLevel, definition: string, mastery: MasteryLevel, prerequisites: string[] = [], i = 0): Concept => ({
+    ...base(), courseId: c1.id, unitId: units[2].id, title, level, template: 'general', summary: definition, sortOrder: i,
+    sections: templateSections('general').map((d) => ({ id: newId(), key: d.key, title: d.title, body: d.key === 'definition' ? definition : '', origin: 'user' as const, sources: [], role: d.role })),
+    prerequisites, related: [], mastery, confused: 0,
+    masteryHistory: mastery === 'not_introduced' ? [] : [{ at: at(-3, 20), level: mastery, via: 'self' as const }],
+  });
+  const kMembrane = concept('Selectively permeable membrane', 'terminology', 'A membrane that lets some substances pass through while blocking others.', 'understanding', [], 0);
+  const kGradient = concept('Concentration gradient', 'terminology', 'A difference in the concentration of a substance between two areas.', 'understanding', [], 1);
+  const kDiffusion = concept('Diffusion', 'concept', 'The net movement of particles from an area of higher concentration to an area of lower concentration. The cell does not use energy for it.', 'understanding', [kGradient.id], 2);
+  const kOsmosis = concept('Osmosis', 'concept', 'The diffusion of water across a selectively permeable membrane.', 'recognizing', [kMembrane.id, kDiffusion.id], 3);
+  const kTonicity = concept('Tonicity', 'relationship', 'How a surrounding solution affects a cell’s volume by making water move into or out of the cell by osmosis.', 'introduced', [kOsmosis.id], 4);
+  const concepts = [kMembrane, kGradient, kDiffusion, kOsmosis, kTonicity];
+  const practiceQ = {
+    ...base(), conceptId: kOsmosis.id, courseId: c1.id, prompt: 'In osmosis, which way does water move across the membrane?',
+    answer: 'Toward the side with the higher concentration of dissolved solutes (where there is relatively less free water).', rationale: 'Water diffuses down its own concentration gradient.', origin: 'user' as const, sources: [],
+    attempts: [{ at: at(-2, 19), correct: false, gap: 'terminology' as const }],
+  };
+  const inboxQ = { ...base(), question: 'Why do red blood cells swell in a hypotonic solution?', courseId: c1.id, conceptId: kTonicity.id, capturedIn: 'lecture' as const, capturedDetail: 'Cells lecture (sample)', priority: 'normal' as const, answer: '', references: [], status: 'open' as const };
+  (exam as typeof exam & { conceptIds: string[] }).conceptIds = [kDiffusion.id, kOsmosis.id, kTonicity.id];
+
   await db.transaction('rw', db.tables, async () => {
     await db.schools.bulkAdd([school, online]);
     await db.programs.bulkAdd([program, cbe]);
@@ -160,6 +184,9 @@ export async function loadDemoData() {
     await db.academicGoals.add(goal);
     await db.reminders.add(reminder);
     await db.documents.add(doc);
+    await db.concepts.bulkAdd(concepts);
+    await db.practiceQuestions.add(practiceQ);
+    await db.learningQuestions.add(inboxQ);
   });
   await updatePreferences({ demoDataLoaded: true });
 }

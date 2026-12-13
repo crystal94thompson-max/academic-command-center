@@ -110,6 +110,17 @@ export const RELATIONS: Relation[] = [
   { child: 'clinicalRotations', field: 'termId', parent: 'terms', onDelete: 'nullify' },
   { child: 'clinicalLogs', field: 'rotationId', parent: 'clinicalRotations', onDelete: 'cascade' },
   poly('scheduleExceptions', 'clinicalRotations'),
+
+  // Phase 6: concepts belong to their course; your questions and study logs outlive them.
+  { child: 'concepts', field: 'courseId', parent: 'courses', onDelete: 'cascade' },
+  { child: 'concepts', field: 'unitId', parent: 'units', onDelete: 'nullify' },
+  { child: 'conceptMaterials', field: 'conceptId', parent: 'concepts', onDelete: 'cascade' },
+  { child: 'conceptMaterials', field: 'documentId', parent: 'documents', onDelete: 'cascade' },
+  { child: 'practiceQuestions', field: 'conceptId', parent: 'concepts', onDelete: 'cascade' },
+  { child: 'practiceQuestions', field: 'courseId', parent: 'courses', onDelete: 'cascade' },
+  { child: 'learningQuestions', field: 'courseId', parent: 'courses', onDelete: 'nullify' },
+  { child: 'learningQuestions', field: 'conceptId', parent: 'concepts', onDelete: 'nullify' },
+  { child: 'studySessions', field: 'conceptId', parent: 'concepts', onDelete: 'nullify' },
 ];
 
 export function relationsForParent(parent: EntityTable): Relation[] {
@@ -135,4 +146,7 @@ export const IMPORTANT_TABLES: EntityTable[] = [
   'achievements',
   'clinicalRotations',
   'clinicalLogs',
+  'concepts',
+  'practiceQuestions',
+  'learningQuestions',
 ];
