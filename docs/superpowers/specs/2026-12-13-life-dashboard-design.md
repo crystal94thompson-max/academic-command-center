@@ -202,7 +202,8 @@ balance grows. Cross-check single-debt results against the closed-form
 2. Areas, items, Home, quick add, This week.
 3. Money area + import.
 4. Debt payoff planner.
-5. Publish as a claude.ai page; she imports her finance data and enters debts.
+5. Publish as a claude.ai page; she imports her finance data, enters debts,
+   and loads the GW ABSN setup.
 
 ## Decisions from the builder review (marked as the designer's calls)
 
@@ -248,6 +249,27 @@ balance grows. Cross-check single-debt results against the closed-form
   a file **or pasted JSON**, because downloads/uploads can be blocked inside
   claude.ai frames. The new page declares the `downloads` capability so its
   own Backup export works there.
+
+## School data (from the user, 2026-12-13)
+
+- **No real data needs moving over.** Nothing in the Academic Command Center
+  so far is hers, so there's no old-to-new step. The published page starts
+  fresh, and sample data stays optional.
+- **Her real school** is George Washington University's Accelerated BSN
+  (ABSN), with a 2027 start. Her own earlier "GW ABSN Semester Plan (Spring
+  2027 Start)" says Spring 2027.
+- **Delivery step 2 adds a "GW ABSN" School setup.** It holds the program
+  name, start term and courses by semester, taken **only from GW's published
+  pages**. Every course stores its source URL and is badged "From source".
+- **Anything GW doesn't publish is left blank** for her to fill in from her
+  syllabi: grading rubrics, exact due dates, exam dates and clinical sites. It
+  is never guessed.
+- **If the GW pages can't be reached** from the build environment, the setup
+  is skipped. In that case she enters her courses with the existing course
+  wizard and syllabus import.
+- **Builder task:** before writing the GW setup, check her earlier "GW ABSN
+  Semester Plan" and "GW ABSN Planner" pages, then check each course against
+  GW's current website.
 
 ## Left to the builder
 
